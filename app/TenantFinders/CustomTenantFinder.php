@@ -2,6 +2,7 @@
 
 namespace App\TenantFinders;
 
+use App\Exceptions\TenantInactiveException;
 use App\Models\CustomTenantModel;
 use Illuminate\Http\Request;
 use Spatie\Multitenancy\Contracts\IsTenant;
@@ -24,7 +25,7 @@ class CustomTenantFinder extends TenantFinder
         }
 
         if (! $tenant->active && ! $this->hasValidDevBypass($request)) {
-            abort(403, 'This tenant is inactive.');
+            throw new TenantInactiveException();
         }
 
         return $tenant;
