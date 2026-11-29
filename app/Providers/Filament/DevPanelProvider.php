@@ -33,9 +33,9 @@ class DevPanelProvider extends PanelProvider
                 'primary' => '#03381c',
             ])
             ->brandName('Workbench')
-            ->favicon(asset('storage/logo/default.png'))
-            ->brandLogo(asset('storage/logo/default.png'))
-            ->darkModeBrandLogo(asset('storage/logo/default-wb.png'))
+            ->favicon(asset('default.png'))
+            ->brandLogo(asset('default.png'))
+            ->darkModeBrandLogo(asset('default-wb.png'))
             ->brandLogoHeight('3.0rem')
             ->defaultThemeMode(ThemeMode::Dark)
 
