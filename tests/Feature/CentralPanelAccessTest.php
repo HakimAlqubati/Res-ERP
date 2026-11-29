@@ -2,10 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Central\Pages\CentralDashboard;
+use App\Filament\Central\Resources\TenantInvoices\TenantInvoiceResource;
 use App\Filament\Central\Resources\Tenants\Pages\ListTenants;
 use App\Filament\Central\Resources\Tenants\TenantResource;
+use App\Filament\Central\Widgets\TenantsOverviewWidget;
 use App\Http\Middleware\EnsureCentralDomain;
 use App\Models\CustomTenantModel;
+use App\Models\TenantInvoice;
 use App\Models\User;
 use App\Policies\TenantPolicy;
 use App\Services\Tenancy\TenantBackupService;
@@ -15,6 +19,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Livewire\Livewire;
+use Throwable;
 use Spatie\Multitenancy\Contracts\IsTenant;
 use Spatie\Multitenancy\Models\Tenant as SpatieTenant;
 use Spatie\Permission\Models\Role;
@@ -134,6 +139,185 @@ class CentralPanelAccessTest extends TestCase
             ->assertOk();
 
         $this->assertContains(EnsureCentralDomain::class, Livewire::getPersistentMiddleware());
+    }
+
+    public function test_central_dashboard_renders_existing_metrics_and_tenant_invoices_card_and_badge(): void
+    {
+        $superAdmin = $this->makeInMemoryUser(roleId: 1, active: true);
+
+        $totalTenants = CustomTenantModel::count();
+        $activeTenants = CustomTenantModel::where('active', true)->count();
+        $inactiveTenants = max(0, $totalTenants - $activeTenants);
+        $dailyBackupCount = CustomTenantModel::forDailyBackup()->count();
+        $totalInvoices = TenantInvoice::count();
+        $unpaidInvoices = TenantInvoice::unpaid()->count();
+
+        $response = $this->actingAs($superAdmin, 'web')
+            ->get('http://workbench.test/central')
+            ->assertOk();
+
+        $response->assertSeeTextInOrder([
+            'Total Tenants',
+            (string) $totalTenants,
+            'All registered tenants on landlord',
+            'Active Tenants',
+            (string) $activeTenants,
+            "{$inactiveTenants} inactive",
+            'Daily Backups Enabled',
+            (string) $dailyBackupCount,
+            'Active tenants scheduled at 04:00',
+            'Tenant Invoices',
+            (string) $totalInvoices,
+            "{$unpaidInvoices} unpaid",
+        ]);
+
+        // Page title heading section is intentionally omitted from dashboard body
+        $response->assertDontSee('class="fi-header-heading', false);
+        $response->assertDontSee('wb-central-header', false);
+
+        // Cards are wrapped in a fieldset container with an English cut-border legend
+        $response->assertSee('<fieldset', false);
+        $response->assertSee('wb-central-fieldset', false);
+        $response->assertSee('<legend>', false);
+        $response->assertSeeText('Tenants Overview');
+
+        $html = $response->getContent();
+        $this->assertSame(4, substr_count($html, 'class="wb-kpi-card wb-kpi-card--primary"'));
+        $response->assertDontSee('wb-kpi-card--info', false);
+        $response->assertDontSee('wb-kpi-card--warning', false);
+        $response->assertDontSee('wb-kpi-card--success', false);
+
+        // Tenant Invoices sidebar navigation badge displays total invoice count
+        $this->assertSame((string) $totalInvoices, TenantInvoiceResource::getNavigationBadge());
+        $this->assertNull(TenantInvoiceResource::getNavigationBadgeColor());
+
+        // Each KPI card links to its respective Central panel page/filter
+        $expectedTotalUrl = TenantResource::getUrl('index', isAbsolute: false, panel: 'central');
+        $expectedActiveUrl = TenantResource::getUrl('index', ['filters' => ['active' => ['value' => 1]]], isAbsolute: false, panel: 'central');
+        $expectedBackupUrl = TenantResource::getUrl('index', ['filters' => ['active' => ['value' => 1], 'daily_backup_enabled' => ['value' => 1]]], isAbsolute: false, panel: 'central');
+        $expectedInvoicesUrl = TenantInvoiceResource::getUrl('index', isAbsolute: false, panel: 'central');
+
+        $response->assertSee('href="' . e($expectedTotalUrl) . '"', false);
+        $response->assertSee('href="' . e($expectedActiveUrl) . '"', false);
+        $response->assertSee('href="' . e($expectedBackupUrl) . '"', false);
+        $response->assertSee('href="' . e($expectedInvoicesUrl) . '"', false);
+
+        $this->actingAs($superAdmin, 'web')
+            ->get('http://workbench.test' . $expectedActiveUrl)
+            ->assertOk();
+
+        $this->actingAs($superAdmin, 'web')
+            ->get('http://workbench.test' . $expectedBackupUrl)
+            ->assertOk();
+
+        $this->actingAs($superAdmin, 'web')
+            ->get('http://workbench.test' . $expectedInvoicesUrl)
+            ->assertOk();
+
+        $dashboard = new CentralDashboard();
+        $this->assertSame([TenantsOverviewWidget::class], $dashboard->getWidgets());
+
+        $this->actingAs($superAdmin, 'web');
+        filament()->setCurrentPanel(filament()->getPanel('central'));
+
+        Livewire::test(TenantsOverviewWidget::class)
+            ->assertOk()
+            ->assertSeeTextInOrder([
+                'Tenants Overview',
+                'Total Tenants',
+                (string) $totalTenants,
+                'All registered tenants on landlord',
+                'Active Tenants',
+                (string) $activeTenants,
+                "{$inactiveTenants} inactive",
+                'Daily Backups Enabled',
+                (string) $dailyBackupCount,
+                'Active tenants scheduled at 04:00',
+                'Tenant Invoices',
+                (string) $totalInvoices,
+                "{$unpaidInvoices} unpaid",
+            ]);
+    }
+
+    public function test_central_dashboard_handles_nonzero_invoices_and_zero_tenant_states_cleanly(): void
+    {
+        $superAdmin = $this->makeInMemoryUser(roleId: 1, active: true);
+        $connection = DB::connection('landlord');
+        $connection->beginTransaction();
+
+        try {
+            $tenant = CustomTenantModel::firstOrFail();
+
+            TenantInvoice::query()->delete();
+
+            TenantInvoice::create([
+                'tenant_id' => $tenant->id,
+                'amount' => 300,
+                'invoice_date' => today()->subDays(10),
+                'due_date' => today()->addDays(5),
+                'status' => TenantInvoice::STATUS_UNPAID,
+            ]);
+
+            TenantInvoice::create([
+                'tenant_id' => $tenant->id,
+                'amount' => 450,
+                'invoice_date' => today()->subDays(20),
+                'due_date' => today()->subDays(2),
+                'status' => TenantInvoice::STATUS_UNPAID,
+            ]);
+
+            TenantInvoice::create([
+                'tenant_id' => $tenant->id,
+                'amount' => 600,
+                'invoice_date' => today()->subDays(30),
+                'due_date' => today()->subDays(5),
+                'status' => TenantInvoice::STATUS_PAID,
+                'paid_at' => today(),
+            ]);
+
+            $this->assertSame('3', TenantInvoiceResource::getNavigationBadge());
+
+            $nonZeroResponse = $this->actingAs($superAdmin, 'web')
+                ->get('http://workbench.test/central')
+                ->assertOk();
+
+            $nonZeroResponse->assertSeeTextInOrder([
+                'Tenant Invoices',
+                '3',
+                '2 unpaid',
+            ]);
+
+            // Zero-tenant and zero-invoice boundary state
+            TenantInvoice::query()->delete();
+            CustomTenantModel::query()->forceDelete();
+
+            $this->assertSame('0', TenantInvoiceResource::getNavigationBadge());
+
+            $zeroResponse = $this->actingAs($superAdmin, 'web')
+                ->get('http://workbench.test/central')
+                ->assertOk();
+
+            $zeroResponse->assertSeeTextInOrder([
+                'Total Tenants',
+                '0',
+                'All registered tenants on landlord',
+                'Active Tenants',
+                '0',
+                '0 inactive',
+                'Daily Backups Enabled',
+                '0',
+                'Active tenants scheduled at 04:00',
+                'Tenant Invoices',
+                '0',
+                '0 unpaid',
+            ]);
+
+            $this->assertSame(4, substr_count($zeroResponse->getContent(), 'class="wb-kpi-card wb-kpi-card--primary"'));
+        } catch (Throwable $e) {
+            throw $e;
+        } finally {
+            $connection->rollBack();
+        }
     }
 
     public function test_admin_panel_dashboard_has_no_regression_on_central_domain(): void
