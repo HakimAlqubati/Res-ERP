@@ -11,6 +11,7 @@ use App\Filament\Clusters\HRCluster\Resources\EmployeeResource\RelationManagers\
 use App\Filament\Clusters\HRCluster\Resources\EmployeeResource\RelationManagers\PeriodHistoriesRelationManager;
 use App\Filament\Clusters\HRCluster\Resources\EmployeeResource\RelationManagers\PeriodRelationManager;
 use App\Filament\Clusters\HRCluster\Resources\EmployeeResource\RelationManagers\SalaryLogRelationManager;
+use App\Filament\Clusters\HRCluster\Resources\EmployeeResource\RelationManagers\ServiceTerminationRelationManager;
 use App\Filament\Resources\EmployeeResource\Pages;
 use App\Filament\Resources\EmployeeResource\Pages\CreateEmployee;
 use App\Filament\Resources\EmployeeResource\Pages\EditEmployee;
@@ -98,6 +99,7 @@ class EmployeeResource extends Resource
             BranchLogRelationManager::class,
             SalaryLogRelationManager::class,
             LeaveBalancesRelationManager::class,
+            ServiceTerminationRelationManager::class,
             // AdvanceWagesRelationManager::class,
             // EmployeeFaceDataRelationManager::class,
         ];
