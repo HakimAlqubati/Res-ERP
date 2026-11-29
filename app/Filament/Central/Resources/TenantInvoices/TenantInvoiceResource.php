@@ -76,13 +76,6 @@ class TenantInvoiceResource extends Resource
 
     public static function getNavigationBadge(): ?string
     {
-        $unpaidCount = static::getModel()::unpaid()->count();
-
-        return $unpaidCount > 0 ? (string) $unpaidCount : null;
-    }
-
-    public static function getNavigationBadgeColor(): ?string
-    {
-        return 'warning';
+        return (string) static::getModel()::count();
     }
 }
