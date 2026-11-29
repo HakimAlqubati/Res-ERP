@@ -161,14 +161,14 @@ class SupplierResource extends Resource
     }
     public static function canEdit(Model $record): bool
     {
-        if (isSuperAdmin()) {
+        if (isSuperAdmin() || isSystemManager()) {
             return true;
         }
         return false;
     }
        public static function canViewAny(): bool
     {
-        if (isSuperAdmin() || isSystemManager() || isBranchManager() || isStoreManager() || isSuperVisor()) {
+        if (isSuperAdmin() || isSystemManager() || isStoreManager() || isSuperVisor() || isAccountant() || isFinanceManager()) {
             return true;
         }
 

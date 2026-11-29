@@ -11,6 +11,7 @@ use App\Models\PurchaseReturn;
 use App\Models\Store;
 use App\Models\Supplier;
 use App\Models\Unit;
+use App\Models\UnitPrice;
 use App\Modules\Stock\PurchaseReturns\Queries\GetInvoiceReturnableItemsQuery;
 use App\Modules\Stock\PurchaseReturns\Rules\ProductBelongsToInvoiceRule;
 use App\Modules\Stock\PurchaseReturns\Rules\ReturnQuantityWithinLimitRule;
@@ -36,20 +37,10 @@ class PurchaseReturnForm
                 Wizard::make([
                     // Step 1: General Information
                     Step::make('General Information')
-                    
+
                         ->icon('heroicon-o-information-circle')
                         ->schema([
                             Grid::make(3)->schema([
-                                TextInput::make('return_no')
-                                    ->label('Return Number')
-                                    ->default(fn() => PurchaseReturn::autoReturnNo())
-                                    ->readOnly()
-                                    ->required(),
-
-                                DatePicker::make('return_date')
-                                    ->label('Return Date')
-                                    ->default(date('Y-m-d'))
-                                    ->required(),
 
                                 Select::make('purchase_invoice_id')
                                     ->label('Original Purchase Invoice')
@@ -57,14 +48,66 @@ class PurchaseReturnForm
                                         return PurchaseInvoice::query()
                                             ->where('cancelled', false)
                                             ->orderBy('id', 'desc')
-                                            ->limit(100)
+                                            ->limit(5)
                                             ->get(['id', 'invoice_no'])
                                             ->mapWithKeys(fn($inv) => [
-                                                $inv->id => ! empty($inv->invoice_no) ? "{$inv->invoice_no} (#{$inv->id})" : "Invoice #{$inv->id}",
+                                                $inv->id => ! empty($inv->invoice_no) ? "{$inv->id} ({$inv->invoice_no})" : (string) $inv->id,
                                             ])
                                             ->toArray();
                                     })
                                     ->searchable()
+                                    ->getSearchResultsUsing(function (string $search): array {
+                                        $search = trim($search);
+
+                                        if (strlen($search) < 1) {
+                                            return PurchaseInvoice::query()
+                                                ->where('cancelled', false)
+                                                ->orderBy('id', 'desc')
+                                                ->limit(5)
+                                                ->get(['id', 'invoice_no'])
+                                                ->mapWithKeys(fn($inv) => [
+                                                    $inv->id => ! empty($inv->invoice_no) ? "{$inv->id} ({$inv->invoice_no})" : (string) $inv->id,
+                                                ])
+                                                ->toArray();
+                                        }
+
+                                        $query = PurchaseInvoice::query()
+                                            ->where('cancelled', false)
+                                            ->where(function ($q) use ($search) {
+                                                if (is_numeric($search)) {
+                                                    $q->where('id', (int) $search)
+                                                        ->orWhere('id', 'like', "%{$search}%")
+                                                        ->orWhere('invoice_no', 'like', "%{$search}%");
+                                                } else {
+                                                    $q->where('invoice_no', 'like', "%{$search}%")
+                                                        ->orWhere('id', 'like', "%{$search}%");
+                                                }
+                                            });
+
+                                        if (is_numeric($search)) {
+                                            $query->orderByRaw('CASE WHEN id = ? THEN 0 ELSE 1 END', [(int) $search]);
+                                        }
+
+                                        return $query->orderBy('id', 'desc')
+                                            ->limit(5)
+                                            ->get(['id', 'invoice_no'])
+                                            ->mapWithKeys(fn($inv) => [
+                                                $inv->id => ! empty($inv->invoice_no) ? "{$inv->id} ({$inv->invoice_no})" : (string) $inv->id,
+                                            ])
+                                            ->toArray();
+                                    })
+                                    ->getOptionLabelUsing(function ($value): ?string {
+                                        if (! $value) {
+                                            return null;
+                                        }
+
+                                        $inv = PurchaseInvoice::find($value);
+                                        if (! $inv) {
+                                            return null;
+                                        }
+
+                                        return ! empty($inv->invoice_no) ? "{$inv->id} ({$inv->invoice_no})" : (string) $inv->id;
+                                    })
                                     ->live()
                                     ->afterStateUpdated(function ($state, $set) {
                                         if ($state) {
@@ -79,6 +122,19 @@ class PurchaseReturnForm
                                             $set('total_amount', round($total, 4));
                                         }
                                     }),
+
+                                TextInput::make('return_no')
+                                    ->label('Return Number')
+                                    ->default(fn() => PurchaseReturn::autoReturnNo())
+                                    ->readOnly()
+                                    ->required(),
+
+                                DatePicker::make('return_date')
+                                    ->label('Return Date')
+                                    ->default(date('Y-m-d'))
+                                    ->required(),
+
+
                             ]),
 
                             Grid::make(3)->schema([
@@ -111,7 +167,7 @@ class PurchaseReturnForm
                                             ->toArray();
                                     })
                                     ->searchable(),
-                                    
+
                                 Hidden::make('total_amount')
                                     ->default(0),
                             ]),
@@ -159,6 +215,30 @@ class PurchaseReturnForm
                                 ->schema([
                                     Hidden::make('purchase_invoice_detail_id'),
 
+                                    Hidden::make('unit_id')
+                                        ->formatStateUsing(function ($state, $get) {
+                                            if ($state) {
+                                                return $state;
+                                            }
+
+                                            $detailId = $get('purchase_invoice_detail_id');
+                                            $invoiceId = $get('../../purchase_invoice_id');
+                                            $productId = $get('product_id');
+
+                                            if ($detailId) {
+                                                return \App\Models\PurchaseInvoiceDetail::whereKey($detailId)->value('unit_id');
+                                            }
+
+                                            if ($invoiceId && $productId) {
+                                                return \App\Models\PurchaseInvoiceDetail::where('purchase_invoice_id', $invoiceId)
+                                                    ->where('product_id', $productId)
+                                                    ->value('unit_id');
+                                            }
+
+                                            return $state;
+                                        })
+                                        ->required(),
+
                                     Select::make('product_id')
                                         ->label('Product')
                                         ->options(function ($get) {
@@ -189,12 +269,14 @@ class PurchaseReturnForm
                                         ->afterStateUpdated(function ($set, $state, $get) {
                                             $invoiceId = $get('../../purchase_invoice_id');
                                             if ($invoiceId && $state) {
-                                                $detail = \App\Models\PurchaseInvoiceDetail::where('purchase_invoice_id', $invoiceId)
+                                                $detail = \App\Models\PurchaseInvoiceDetail::with('unit')
+                                                    ->where('purchase_invoice_id', $invoiceId)
                                                     ->where('product_id', $state)
                                                     ->first();
                                                 if ($detail) {
                                                     $set('purchase_invoice_detail_id', $detail->id);
                                                     $set('unit_id', $detail->unit_id);
+                                                    $set('unit_name', $detail->unit?->name ?? Unit::find($detail->unit_id)?->name ?? '-');
                                                     $set('package_size', $detail->package_size);
                                                     $set('unit_price', $detail->price);
                                                     $set('purchased_quantity', $detail->quantity);
@@ -205,21 +287,76 @@ class PurchaseReturnForm
                                                     $rows = $get('../../details') ?? [];
                                                     $sum = collect($rows)->sum(fn($r) => (float) ($r['total_price'] ?? 0));
                                                     $set('../../total_amount', round($sum, 4));
+                                                    return;
                                                 }
+                                            }
+
+                                            if ($state) {
+                                                $product = Product::with('unitPrices.unit')->find($state);
+                                                $firstUnitPrice = $product?->unitPrices?->first();
+                                                $set('purchase_invoice_detail_id', null);
+                                                $set('unit_id', $firstUnitPrice?->unit_id);
+                                                $set('unit_name', $firstUnitPrice?->unit?->name ?? '-');
+                                                $set('package_size', $firstUnitPrice?->package_size ?? 1);
+                                                $set('unit_price', $firstUnitPrice?->price ?? 0);
+                                                $set('purchased_quantity', null);
+
+                                                $qty = (float) ($get('quantity') ?? 1);
+                                                $set('total_price', round($qty * (float) ($firstUnitPrice?->price ?? 0), 4));
+
+                                                $rows = $get('../../details') ?? [];
+                                                $sum = collect($rows)->sum(fn($r) => (float) ($r['total_price'] ?? 0));
+                                                $set('../../total_amount', round($sum, 4));
+                                            } else {
+                                                $set('purchase_invoice_detail_id', null);
+                                                $set('unit_id', null);
+                                                $set('unit_name', '-');
+                                                $set('package_size', 1);
+                                                $set('unit_price', 0);
+                                                $set('purchased_quantity', null);
+                                                $set('total_price', 0);
                                             }
                                         })
                                         ->required()
                                         ->columnSpan(2),
 
-                                    Select::make('unit_id')
+                                    TextInput::make('unit_name')
                                         ->label('Unit')
-                                        ->options(function () {
-                                            return Unit::pluck('name', 'id')
-                                                ->mapWithKeys(fn($name, $id) => [$id => (string) ($name ?? "Unit #{$id}")])
-                                                ->toArray();
+                                        ->readOnly()
+                                        ->dehydrated(false)
+                                        ->formatStateUsing(function ($state, $record, $get) {
+                                            $detailId = $get('purchase_invoice_detail_id');
+                                            $invoiceId = $get('../../purchase_invoice_id');
+                                            $productId = $get('product_id');
+
+                                            $detail = null;
+                                            if ($detailId) {
+                                                $detail = \App\Models\PurchaseInvoiceDetail::with('unit')->find($detailId);
+                                            } elseif ($invoiceId && $productId) {
+                                                $detail = \App\Models\PurchaseInvoiceDetail::with('unit')
+                                                    ->where('purchase_invoice_id', $invoiceId)
+                                                    ->where('product_id', $productId)
+                                                    ->first();
+                                            }
+
+                                            if ($detail && $detail->unit) {
+                                                return $detail->unit->name;
+                                            }
+
+                                            $unitId = $get('unit_id');
+                                            if ($unitId) {
+                                                $unit = Unit::find($unitId);
+                                                if ($unit) {
+                                                    return $unit->name;
+                                                }
+                                            }
+
+                                            if ($state !== null && $state !== '') {
+                                                return $state;
+                                            }
+
+                                            return '-';
                                         })
-                                        ->searchable()
-                                        ->required()
                                         ->columnSpan(1),
 
                                     TextInput::make('package_size')
@@ -235,13 +372,29 @@ class PurchaseReturnForm
                                         ->readOnly()
                                         ->dehydrated(false)
                                         ->formatStateUsing(function ($state, $record, $get) {
-                                            if (! empty($state)) {
+                                            $detailId = $get('purchase_invoice_detail_id');
+                                            $invoiceId = $get('../../purchase_invoice_id');
+                                            $productId = $get('product_id');
+
+                                            $detail = null;
+                                            if ($detailId) {
+                                                $detail = \App\Models\PurchaseInvoiceDetail::find($detailId);
+                                            } elseif ($invoiceId && $productId) {
+                                                $detail = \App\Models\PurchaseInvoiceDetail::where('purchase_invoice_id', $invoiceId)
+                                                    ->where('product_id', $productId)
+                                                    ->first();
+                                            }
+
+                                            if ($detail) {
+                                                $invPackageSize = max(1.0, (float) ($detail->package_size ?? 1.0));
+                                                $curPackageSize = max(1.0, (float) ($get('package_size') ?? 1.0));
+                                                return round(((float) $detail->quantity * $invPackageSize) / $curPackageSize, 4);
+                                            }
+
+                                            if ($state !== null && $state !== '') {
                                                 return $state;
                                             }
-                                            $detailId = $get('purchase_invoice_detail_id');
-                                            if ($detailId) {
-                                                return \App\Models\PurchaseInvoiceDetail::where('id', $detailId)->value('quantity');
-                                            }
+
                                             return '-';
                                         })
                                         ->columnSpan(1),
@@ -276,17 +429,7 @@ class PurchaseReturnForm
                                     TextInput::make('unit_price')
                                         ->label('Unit Price')
                                         ->numeric()
-                                        ->live(onBlur: true)
-                                        ->afterStateUpdated(function ($set, $state, $get) {
-                                            $price = (float) $state;
-                                            $qty = (float) ($get('quantity') ?? 0);
-                                            $total = round($qty * $price, 4);
-                                            $set('total_price', $total);
-
-                                            $rows = $get('../../details') ?? [];
-                                            $sum = collect($rows)->sum(fn($r) => (float) ($r['total_price'] ?? 0));
-                                            $set('../../total_amount', round($sum, 4));
-                                        })
+                                        ->readOnly()
                                         ->required()
                                         ->columnSpan(1),
 
@@ -300,10 +443,9 @@ class PurchaseReturnForm
                                         ->label('Notes')
                                         ->columnSpan(1),
                                 ]),
-                        ]),
-                ])->columnSpanFull()->skippable()
-                
-                ,
+                        ])
+                        ->visible(fn($get) => $get('purchase_invoice_id')),
+                ])->columnSpanFull()->skippable(),
             ]);
     }
 }

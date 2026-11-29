@@ -19,8 +19,12 @@ class ListEmployeeAbsentReports extends ListRecords
             ?? current($this->getTable()->getFilter('branch_id')->getState() ?: [])
             ?? null;
 
+        if (isBranchManagerOnly()) {
+            $branchId = auth()->user()?->branch_id;
+        }
+
         $dateFilterState = $this->getTable()->getFilters()['date_range']?->getState() ?? [];
-        $type = $dateFilterState['type'] ?? 'single';
+        $type = $dateFilterState['type'] ?? 'range';
 
         if ($type === 'single') {
             $dateFrom = $dateFilterState['date'] ?? now()->format('Y-m-d');

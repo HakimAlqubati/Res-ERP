@@ -31,6 +31,7 @@ class GoodsReceivedNote extends Model implements Auditable
         'cancelled',
         'rejected_date',
         'rejected_reason',
+        'rejected_by',
     ];
 
     protected $auditInclude = [
@@ -49,6 +50,9 @@ class GoodsReceivedNote extends Model implements Auditable
         'status',
         'is_purchase_invoice_created',
         'approve_date',
+        'rejected_date',
+        'rejected_reason',
+        'rejected_by',
     ];
     protected $appends = [
         'details_count',
@@ -119,10 +123,20 @@ class GoodsReceivedNote extends Model implements Auditable
         return $this->belongsTo(User::class, 'cancelled_by');
     }
 
+    public function rejectedBy()
+    {
+        return $this->belongsTo(User::class, 'rejected_by');
+    }
+
+    public function rejector()
+    {
+        return $this->belongsTo(User::class, 'rejected_by');
+    }
+
     // في حال إضافة جدول التفاصيل لاحقًا
     public function grnDetails()
     {
-        return $this->hasMany(GoodsReceivedNoteDetail::class, 'grn_id');
+        return $this->hasMany(GoodsReceivedNoteDetail::class, 'grn_id')->orderBy('id', 'asc');
     }
 
     public function inventoryTransactions()

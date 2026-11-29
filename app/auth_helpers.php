@@ -7,20 +7,20 @@
 if (!function_exists('isAttendance')) {
     function isAttendance()
     {
-        return auth()->user()->isAttendance();
+        return auth()->check() ? auth()->user()->isAttendance() : false;
     }
 }
 
 if (!function_exists('isOwner')) {
     function isOwner()
     {
-        return auth()->user()->isOwner();
+        return auth()->check() ? auth()->user()->isOwner() : false;
     }
 }
 if (!function_exists('isSuperAdmin')) {
     function isSuperAdmin()
     {
-        return auth()->user()->isSuperAdmin();
+        return auth()->check() ? auth()->user()->isSuperAdmin() : false;
     }
 }
 if (!function_exists('isBranchManager')) {
@@ -28,6 +28,15 @@ if (!function_exists('isBranchManager')) {
     {
         if (auth()->check()) {
             return auth()->user()->isBranchManager();
+        }
+        return false;
+    }
+}
+if (!function_exists('isBranchManagerOnly')) {
+    function isBranchManagerOnly(): bool
+    {
+        if (auth()->check()) {
+            return auth()->user()->isBranchManagerOnly();
         }
         return false;
     }
@@ -107,7 +116,7 @@ if (!function_exists('isSystemManager')) {
 if (!function_exists('isStoreManager')) {
     function isStoreManager()
     {
-        return auth()->user()->isStoreManager();
+        return auth()->check() ? auth()->user()->isStoreManager() : false;
     }
 }
 
@@ -124,7 +133,7 @@ if (!function_exists('isDefaultStoreManager')) {
 if (!function_exists('isMaintenanceManager')) {
     function isMaintenanceManager()
     {
-        return auth()->user()->isMaintenanceManager();
+        return auth()->check() ? auth()->user()->isMaintenanceManager() : false;
     }
 }
 
@@ -148,6 +157,20 @@ if (!function_exists('isHakimOrAdel')) {
         ]);
     }
 }
+if (!function_exists('isHakimOrAdelOrMaha')) {
+    function isHakimOrAdelOrMaha(): bool
+    {
+        if (!auth()->check()) {
+            return false;
+        }
+
+        return in_array(auth()->user()->email, [
+            'hakimahmed123321@gmail.com',
+            'adelalqubati12@gmail.com',
+            'yeolbyun2002@gmail.com'
+        ]);
+    }
+}
 if (!function_exists('isHakim')) {
     function isHakim(): bool
     {
@@ -158,5 +181,40 @@ if (!function_exists('isHakim')) {
         return in_array(auth()->user()->email, [
             'hakimahmed123321@gmail.com'
         ]);
+    }
+}
+
+if (!function_exists('canDeliverOrder')) {
+    function canDeliverOrder($order): bool
+    {
+        return auth()->check() && auth()->user()->canDeliverOrder($order);
+    }
+}
+
+if (!function_exists('canReadyForDelivery')) {
+    function canReadyForDelivery($order): bool
+    {
+        return auth()->check() && auth()->user()->canReadyForDelivery($order);
+    }
+}
+
+if (!function_exists('canInTransitOrder')) {
+    function canInTransitOrder($order): bool
+    {
+        return auth()->check() && auth()->user()->canInTransitOrder($order);
+    }
+}
+
+if (!function_exists('canTransitOrder')) {
+    function canTransitOrder($order): bool
+    {
+        return auth()->check() && auth()->user()->canTransitOrder($order);
+    }
+}
+
+if (!function_exists('canApproveOrder')) {
+    function canApproveOrder($order): bool
+    {
+        return auth()->check() && auth()->user()->canApproveOrder($order);
     }
 }

@@ -70,7 +70,7 @@ class EditGoodsReceivedNoteV3 extends Page implements HasForms
 
                 TextInput::make('invoice_no')
                     ->label('Invoice No')->columnSpan(2)
-                    // ->required()
+                    ->required()
                     ->statePath('formData.invoice_no'),
 
                 DatePicker::make('date')
@@ -233,6 +233,7 @@ class EditGoodsReceivedNoteV3 extends Page implements HasForms
                             'status' => GoodsReceivedNote::STATUS_REJECTED,
                             'rejected_reason' => $data['rejected_reason'],
                             'rejected_date' => now(),
+                            'rejected_by' => auth()->id(),
                         ]);
                     });
 

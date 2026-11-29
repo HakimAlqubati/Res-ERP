@@ -57,12 +57,12 @@ class EmployeeRewardsTable
                     ->label('Month')
                     ->getStateUsing(function ($record) {
                         $months = [
-                            '01' => 'Jan', '02' => 'Feb', '03' => 'Mar', '04' => 'Apr',
-                            '05' => 'May', '06' => 'Jun', '07' => 'Jul', '08' => 'Aug',
-                            '09' => 'Sep', '10' => 'Oct', '11' => 'Nov', '12' => 'Dec'
+                            1 => 'January', 2 => 'February', 3 => 'March', 4 => 'April',
+                            5 => 'May', 6 => 'June', 7 => 'July', 8 => 'August',
+                            9 => 'September', 10 => 'October', 11 => 'November', 12 => 'December'
                         ];
-                        $monthKey = str_pad((string) $record->month, 2, '0', STR_PAD_LEFT);
-                        return $months[$monthKey] ?? $record->month;
+                        $monthName = $months[(int)$record->month] ?? $record->month;
+                        return $record->year ? "{$monthName}-{$record->year}" : $monthName;
                     })
                     ->sortable()
                     ->alignCenter(),
@@ -101,7 +101,7 @@ class EmployeeRewardsTable
                         'rejected' => 'Rejected',
                     ]),
                 SelectFilter::make('employee_id')
-                    ->relationship('employee', 'name')->label(__('lang.employee'))
+                    ->relationship('employee', 'name', fn (\Illuminate\Database\Eloquent\Builder $query) => $query->forBranchManager())->label(__('lang.employee'))
                     ->searchable()
                     ->preload(),
                 ],FiltersLayout::Modal)
@@ -115,7 +115,7 @@ class EmployeeRewardsTable
                     ->icon('heroicon-o-check-circle')
                     ->color('success')
                     ->requiresConfirmation()
-                    ->visible(fn($record) => $record->status === EmployeeReward::STATUS_PENDING)
+                    ->visible(fn($record) => $record->status === EmployeeReward::STATUS_PENDING && (isSuperAdmin() || isSystemManager() || isFinanceManager() || isHR() || isOwner()))
                     ->action(function ($record) {
                         try {
                             DB::beginTransaction();
@@ -138,7 +138,7 @@ class EmployeeRewardsTable
                     ->icon('heroicon-o-x-circle')
                     ->color('danger')
                     ->requiresConfirmation()
-                    ->visible(fn($record) => $record->status === EmployeeReward::STATUS_PENDING)
+                    ->visible(fn($record) => $record->status === EmployeeReward::STATUS_PENDING && (isSuperAdmin() || isSystemManager() || isFinanceManager() || isHR() || isOwner()))
                     ->form([
                         Textarea::make('rejected_reason')
                             ->label('Rejection Reason')

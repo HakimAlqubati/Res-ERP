@@ -41,6 +41,7 @@ use App\Filament\Pages\Dashboard as PagesDashboard;
 use App\Filament\Pages\EmployeeRecords;
 use App\Filament\Pages\InventoryReportLinks;
 use App\Filament\Resources\AppLogs\AppLogResource;
+use App\Filament\Resources\AppVersions\AppVersionResource;
 use App\Filament\Resources\ApprovalResource;
 use App\Filament\Resources\BranchResource;
 use App\Filament\Resources\BranchSalesReports\BranchSalesReportResource;
@@ -52,12 +53,12 @@ use App\Filament\Resources\ProductResource;
 use App\Filament\Resources\SettingResource;
 // use App\Filament\Resources\Shield\RoleResource;
 use App\Filament\Resources\SystemSettingResource;
-use App\Filament\Resources\TenantResource;
 use App\Filament\Resources\UserResource;
 use App\Filament\Resources\UserTypeResource;
 use App\Filament\Resources\VisitLogResource;
 use App\Http\Middleware\CheckUserActive;
 use App\Models\CustomTenantModel;
+use App\Models\TenantInvoice;
 // use BezhanSalleh\FilamentShield\FilamentShieldPlugin;
 use Coolsam\Modules\ModulesPlugin;
 use Filament\Enums\ThemeMode;
@@ -100,7 +101,7 @@ class AdminPanelProvider extends PanelProvider
             ->navigation(function (NavigationBuilder $builder): NavigationBuilder {
                 // app(IsTenant::class)::checkCurrent() && app(IsTenant::class)::current()->id
                 $currentTenant = app(IsTenant::class)::current();
-                if ($currentTenant) {
+                if ($currentTenant && ! $currentTenant instanceof CustomTenantModel) {
                     $currentTenant = CustomTenantModel::find($currentTenant->id);
                 }
 
@@ -139,15 +140,15 @@ class AdminPanelProvider extends PanelProvider
                             (isSuperAdmin() || isSystemManager() || isBranchManager() || isStoreManager() || isSuperVisor()) ?  MainOrdersCluster::getNavigationItems() : [],
                             (isSuperAdmin() || isSystemManager() || isBranchManager() || isStoreManager() || isSuperVisor()) ?  OrderReportsCluster::getNavigationItems() : [],
                             (isSuperAdmin() || isSystemManager() || isBranchManager() || isStoreManager() || isSuperVisor()) ?  POSIntegrationCluster::getNavigationItems() : [],
-                            (isSuperAdmin() || isSystemManager() || isBranchManager() || isStoreManager() || isSuperVisor()) ?  ResellersCluster::getNavigationItems() : [],
+                            (isSuperAdmin() || isSystemManager() || isStoreManager() || isSuperVisor() || isFinanceManager()) ?  ResellersCluster::getNavigationItems() : [],
                             (isSuperAdmin() || isSystemManager() || isBranchManager() || isStoreManager() || isSuperVisor()) ?  ManufacturingBranchesCluster::getNavigationItems() : [],
                             (isSuperAdmin() || isSystemManager() || isBranchManager() || isStoreManager()) ?  ProductUnitCluster::getNavigationItems() : [],
                             (isSuperAdmin() || isSystemManager() || isBranchManager() || isStoreManager()) ?  HalalLabelReportResource::getNavigationItems() : [],
                             //  (isSuperAdmin() || isSystemManager() || isBranchManager() || isStoreManager()) ?  ReportOrdersCluster::getNavigationItems(): [], 
-                            (isSuperAdmin() || isSystemManager() || isBranchManager() || isStoreManager() || isSuperVisor() || isAccountant()) ?  SupplierCluster::getNavigationItems() : [],
+                            (isSuperAdmin() || isSystemManager() || isStoreManager() || isSuperVisor() || isAccountant() || isFinanceManager() || isHR()) ?  SupplierCluster::getNavigationItems() : [],
                             (isSuperAdmin() || isSystemManager() || isBranchManager() || isStoreManager()) ?  SupplierStoresReportsCluster::getNavigationItems() : [],
                             (isSuperAdmin() || isSystemManager()) ?  InventoryManagementCluster::getNavigationItems() : [],
-                            (isSuperAdmin() || isSystemManager() || isBranchManager() || isStoreManager()) ?  InventoryReportLinks::getNavigationItems() : [],
+                            InventoryReportLinks::canAccess() ?  InventoryReportLinks::getNavigationItems() : [],
                             // InventoryReportLinks::getNavigationItems(),
 
                         ));
@@ -203,6 +204,7 @@ class AdminPanelProvider extends PanelProvider
                         NavigationGroup::make(__('menu.system_settings'))->collapsed(1)
                             ->items(array_merge(
                                 (isSuperAdmin() || isSystemManager() || isFinanceManager() || isHR()) ? SettingResource::getNavigationItems() : [],
+                                (isSuperAdmin() || isSystemManager() || isHakimOrAdel()) ? AppVersionResource::getNavigationItems() : [],
                                 ((isSuperAdmin() || isSystemManager() || isBranchManager() || isFinanceManager() || isHR()) &&
 
                                     ($currentTenant && is_array($currentTenant->modules) && in_array(CustomTenantModel::MODULE_HR, $currentTenant->modules))
@@ -223,15 +225,6 @@ class AdminPanelProvider extends PanelProvider
                         //     ->items(array_merge(
                         //         (isSuperAdmin() || isSystemManager()) ? AreaManagementCluster::getNavigationItems() : [],
                         //     )),
-                        NavigationGroup::make('Tenants')
-                            ->items(array_merge(
-                                (isSuperAdmin() && ((count(explode('.', request()->getHost())) == 1 && env('APP_ENV') == 'local')
-                                    || (count(explode('.', request()->getHost())) == 2 && env('APP_ENV') == 'production')
-
-                                )
-                                    || env('APP_ENV') == 'local' && env('APP_URL') == 'https://workbench.test/' && isSuperAdmin())
-                                    ? TenantResource::getNavigationItems() : [],
-                            )),
                         NavigationGroup::make('AppLogs')
                             ->items(array_merge(
                                 (isHakimOrAdel()) ? AppLogResource::getNavigationItems() : [],
@@ -313,8 +306,6 @@ class AdminPanelProvider extends PanelProvider
                 CheckUserActive::class,
             ])
             ->sidebarCollapsibleOnDesktop()
-            // ->discoverResources(in: app_path('Filament/Resources'), for: 'App\\Filament\\Resources')
-            ->discoverPages(in: app_path('Filament/Pages'), for: 'App\\Filament\\Pages')
             ->discoverClusters(in: app_path('Filament/Clusters'), for: 'App\\Filament\\Clusters')
             ->plugins([
                 // FilamentShieldPlugin::make()
@@ -336,7 +327,7 @@ class AdminPanelProvider extends PanelProvider
             ])
 
             ->assets([
-                Css::make('main', '')
+                Css::make('main', public_path('css/app/main.css')),
             ])
             ->spa()
             ->databaseNotifications()
@@ -361,6 +352,28 @@ class AdminPanelProvider extends PanelProvider
                 view('filament.partials.warning-notify')->render()
             )
             ->renderHook(
+                PanelsRenderHook::TOPBAR_LOGO_AFTER,
+                function (): string {
+                    if (! auth()->check() || ! app(IsTenant::class)::checkCurrent()) {
+                        return '';
+                    }
+
+                    $tenant = app(IsTenant::class)::current();
+                    if (! $tenant) {
+                        return '';
+                    }
+
+                    $invoice = TenantInvoice::getMostUrgentWarningForTenant((int) $tenant->getKey());
+                    if (! $invoice) {
+                        return '';
+                    }
+
+                    return view('filament.partials.tenant-invoice-reminder', [
+                        'invoice' => $invoice,
+                    ])->render();
+                }
+            )
+            ->renderHook(
                 PanelsRenderHook::GLOBAL_SEARCH_AFTER,
                 fn(): string =>
                 view('filament.partials.fullscreen-toggle')->render()
@@ -382,6 +395,55 @@ class AdminPanelProvider extends PanelProvider
             ->renderHook(
                 PanelsRenderHook::SIDEBAR_START, // بداية الشريط الجانبي
                 fn(): string => view('filament.partials.sidebar-search')->render()
+            )
+            ->renderHook(
+                PanelsRenderHook::HEAD_END,
+                fn(): \Illuminate\Support\HtmlString => new \Illuminate\Support\HtmlString('<style>
+                    .fi-input-wrp:has(input[readonly]),
+                    .fi-input-wrp:has(input[disabled]),
+                    .fi-input-wrp.fi-disabled,
+                    .fi-input-wrp.bg-readonly-gray {
+                        background-color: #e5e7eb !important;
+                        border-color: #cbd5e1 !important;
+                        cursor: not-allowed !important;
+                    }
+                    .fi-input-wrp:has(input[readonly]) input,
+                    .fi-input-wrp:has(input[disabled]) input,
+                    .fi-input-wrp.fi-disabled input,
+                    .fi-input-wrp.bg-readonly-gray input {
+                        background-color: #e5e7eb !important;
+                        cursor: not-allowed !important;
+                        color: #374151 !important;
+                    }
+                    .fi-input-wrp:has(input[readonly]) .fi-input-wrp-prefix,
+                    .fi-input-wrp:has(input[disabled]) .fi-input-wrp-prefix,
+                    .fi-input-wrp.fi-disabled .fi-input-wrp-prefix,
+                    .fi-input-wrp.bg-readonly-gray .fi-input-wrp-prefix {
+                        background-color: #e5e7eb !important;
+                        color: #6b7280 !important;
+                    }
+                    .dark .fi-input-wrp:has(input[readonly]),
+                    .dark .fi-input-wrp:has(input[disabled]),
+                    .dark .fi-input-wrp.fi-disabled,
+                    .dark .fi-input-wrp.bg-readonly-gray {
+                        background-color: #374151 !important;
+                        border-color: #4b5563 !important;
+                    }
+                    .dark .fi-input-wrp:has(input[readonly]) input,
+                    .dark .fi-input-wrp:has(input[disabled]) input,
+                    .dark .fi-input-wrp.fi-disabled input,
+                    .dark .fi-input-wrp.bg-readonly-gray input {
+                        background-color: #374151 !important;
+                        color: #e5e7eb !important;
+                    }
+                    .dark .fi-input-wrp:has(input[readonly]) .fi-input-wrp-prefix,
+                    .dark .fi-input-wrp:has(input[disabled]) .fi-input-wrp-prefix,
+                    .dark .fi-input-wrp.fi-disabled .fi-input-wrp-prefix,
+                    .dark .fi-input-wrp.bg-readonly-gray .fi-input-wrp-prefix {
+                        background-color: #374151 !important;
+                        color: #9ca3af !important;
+                    }
+                </style>')
             )
 
 

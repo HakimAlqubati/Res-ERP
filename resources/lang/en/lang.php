@@ -12,6 +12,8 @@ return [
     'user_and_roles'                              => 'Users & Roles',
     'users'                                       => 'Users',
     'roles'                                       => 'Roles',
+    'app_version'                                 => 'App Version',
+    'app_versions'                                => 'App Versions',
     'all'                                         => 'All',
     'my_employees'                                => 'My Staffs',
     'my_employees_only'                           => 'My Staffs Only',
@@ -44,6 +46,7 @@ return [
     'branch_manager'                              => 'Branch manager',
     'order_owner'                                 => 'Order owner',
     'order_status'                                => 'Order status',
+    'in_transit'                                  => 'In Transit',
     'order_id_copied'                             => 'Order id copied',
     'item_counts'                                 => 'Item counts',
     'total_amount'                                => 'Total amount',
@@ -72,6 +75,7 @@ return [
     'code'                                        => 'Code',
     'category'                                    => 'Category',
     'units_prices'                                => 'Units prices',
+    'final_price'                                 => 'Final Price',
     'order-no-'                                   => 'Order no ',
     'transfer-no-'                                => 'Transfer no ',
     'export_excel'                                => 'Export Excel',
@@ -259,6 +263,7 @@ return [
     'upcoming' => 'Upcoming',
     'active'   => 'Active',
     'normal'   => 'Normal',
+    'manufacturing' => 'Manufacturing',
     'no_data'   => 'No data',
     'cancel' => 'Cancel',
     'cancel_reason' => 'Cancel Reason',
@@ -564,8 +569,11 @@ return [
     'gross_salary' => 'Gross Salary',
     'total_deductions' => 'Total Deductions',
     'total_allowances' => 'Total Allowances',
+    'total_additions' => 'Total Additions',
+    'final_net_result' => 'Final Net Result',
     'employees_count' => 'Staff',
     'total_salaries' => 'Total',
+    'date_format' => 'Date Format',
 
     // ===========================================
     // HRMS - Holidays
@@ -1209,4 +1217,27 @@ return [
     'incentive_types' => 'Incentive Types',
     'allowance_types' => 'Allowance Types',
     'deduction_types' => 'Deduction Types',
+    'employee_statement_report' => 'Staff Financial Statement',
+    'staff_financial_statement' => 'Staff Financial Statement',
+
+    // ===========================================
+    // Users Management & Form
+    // ===========================================
+    'password' => 'Password',
+    'confirm_password' => 'Confirm Password',
+    'attendance_user' => 'Attendance User',
+    'new_user' => 'New User',
+    'user_type' => 'User Type',
+    'extra_branches' => 'Extra Branches',
+    'edit_role_and_permissions' => 'Edit Role and Permissions',
+    'set_user_type_and_role' => 'Set User Type and Role',
+    'role' => 'Role',
+    'device_description' => 'Device Description',
+    'role_not_valid_for_user_type' => 'The selected role is not valid for the current user type. Please choose only from the available roles or change the user type.',
+    'one_role_not_valid' => 'One of the selected roles is not valid for the current user type.',
+    'roles_list_invalid' => 'The roles list format is invalid.',
+    'role_required' => 'Please select at least one role.',
+    'tenant_invoice_warning_tooltip' => 'Invoice :invoice is due in :days days. Settle now to avoid service interruption!',
+    'tenant_invoice_due_today_tooltip' => 'Invoice :invoice is due today. Please pay.',
+    'tenant_invoice_overdue_tooltip' => 'Invoice :invoice is :days day(s) overdue. Please pay.',
 ];
