@@ -1256,4 +1256,7 @@ return [
     'doc_expiry_digest_title' => 'تنبيه انتهاء وثائق الموظفين',
     'doc_expiry_digest_title_branch' => 'تنبيه انتهاء وثائق الموظفين — :branch',
     'doc_expiry_digest_body' => 'وثائق منتهية: :expired | قريبة الانتهاء: :expiring_soon. يرجى مراجعة تقرير وثائق الموظفين.',
+    'tenant_invoice_warning_tooltip' => 'الفاتورة :invoice تستحق خلال :days أيام. سدد الآن لتجنب انقطاع الخدمة!',
+    'tenant_invoice_due_today_tooltip' => 'فاتورة الاشتراك (:invoice) مستحقة اليوم، يرجى دفع فاتورتك.',
+    'tenant_invoice_overdue_tooltip' => 'تأخر سداد فاتورة الاشتراك (:invoice) بمقدار :days يوم، يرجى دفع فاتورتك فوراً.',
 ];

@@ -1275,4 +1275,7 @@ return [
     'doc_expiry_digest_title' => 'Employee Documents Expiry Alert',
     'doc_expiry_digest_title_branch' => 'Employee Documents Expiry Alert — :branch',
     'doc_expiry_digest_body' => 'Expired documents: :expired | Expiring soon: :expiring_soon. Please review the Employee Documents Report.',
+    'tenant_invoice_warning_tooltip' => 'Invoice :invoice is due in :days days. Settle now to avoid service interruption!',
+    'tenant_invoice_due_today_tooltip' => 'Invoice :invoice is due today. Please pay.',
+    'tenant_invoice_overdue_tooltip' => 'Invoice :invoice is :days day(s) overdue. Please pay.',
 ];

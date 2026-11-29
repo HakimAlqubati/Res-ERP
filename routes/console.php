@@ -1,6 +1,6 @@
 <?php
 
-use App\Filament\Resources\TenantResource;
+use App\Console\Commands\SuspendOverdueTenantsCommand;
 use App\Jobs\TestJob;
 use App\Mail\GeneralNotificationMail;
 use App\Models\CustomTenantModel;
@@ -36,3 +36,7 @@ Schedule::command('hr:notify-pending-applications')->dailyAt('12:00')->timezone(
 Schedule::command('hr:auto-approve-terminations')->dailyAt('00:05')->timezone('Asia/Kuala_Lumpur');
 Schedule::command('hr:sync-effective-salaries')->dailyAt('00:05')->timezone('Asia/Kuala_Lumpur')->withoutOverlapping();
 Schedule::command('hr:notify-expiring-documents')->dailyAt('08:00')->timezone('Asia/Kuala_Lumpur')->withoutOverlapping();
+Schedule::command(SuspendOverdueTenantsCommand::class)
+    ->daily()
+    ->timezone(config('app.schedule_timezone', config('app.timezone')))
+    ->withoutOverlapping();
