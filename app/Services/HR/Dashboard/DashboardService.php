@@ -16,41 +16,11 @@ use App\Models\ServiceRequest;
 use App\Services\HR\AttendanceHelpers\Reports\AbsentEmployeesV2Service;
 use App\Services\HR\AttendanceHelpers\Reports\MissingCheckoutService;
 use Carbon\Carbon;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 
 class DashboardService
 {
-    /**
-     * Get full HR dashboard payload for the given filter.
-     */
-    public function getDashboardData(DashboardFilterDTO $dto): array
-    {
-        $pendingCounts = $this->getPendingCounts($dto);
-        $attendanceData = $this->getAttendanceSummaries($dto);
-        $maintenanceAlerts = $this->getMaintenanceAlerts($dto);
-
-        return [
-            'pending_requests'       => $pendingCounts,
-            'maintenance_alerts'     => $maintenanceAlerts,
-            'today_attendance'       => $attendanceData['today_attendance'],
-            'last_7_days_attendance' => $attendanceData['last_7_days_attendance'],
-        ];
-    }
-
-    /**
-     * Get active, visible branches included in the HR dashboard.
-     */
-    public function getVisibleBranches(): Collection
-    {
-        return Branch::where('active', 1)->where('is_hidden', 0)
-            ->whereIn('type', [Branch::TYPE_BRANCH, Branch::TYPE_HQ])
-            ->forBranchManager('id')
-            ->forEmployee('id')
-            ->get(['id', 'name']);
-    }
-
     /**
      * Get pending application and overtime counts
      */

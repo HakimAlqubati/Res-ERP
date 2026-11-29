@@ -1,6 +1,5 @@
 <?php
 
-use App\Console\Commands\HR\WarmDashboardCacheCommand;
 use App\Console\Commands\SuspendOverdueTenantsCommand;
 use App\Jobs\TestJob;
 use App\Mail\GeneralNotificationMail;
@@ -38,7 +37,4 @@ Schedule::command('hr:auto-approve-terminations')->dailyAt('00:05')->timezone('A
 Schedule::command(SuspendOverdueTenantsCommand::class)
     ->daily()
     ->timezone(config('app.schedule_timezone', config('app.timezone')))
-    ->withoutOverlapping();
-Schedule::command(WarmDashboardCacheCommand::class)
-    ->everyThirtyMinutes()
     ->withoutOverlapping();

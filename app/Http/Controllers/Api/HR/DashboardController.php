@@ -2,23 +2,20 @@
 
 namespace App\Http\Controllers\Api\HR;
 
-use App\DTOs\HR\Dashboard\DashboardFilterDTO;
 use App\Http\Controllers\Controller;
-use App\Services\HR\Dashboard\DashboardCacheService;
+use App\DTOs\HR\Dashboard\DashboardFilterDTO;
 use App\Services\HR\Dashboard\DashboardService;
 use Illuminate\Http\Request;
 
 class DashboardController extends Controller
 {
     public function __construct(
-        protected DashboardService $dashboardService,
-        protected DashboardCacheService $dashboardCacheService,
+        protected DashboardService $dashboardService
     ) {}
 
     /**
      * Get HR Dashboard Summary
      * - Pending requests counts
-     * - Maintenance alerts
      * - Today's Staff Attendance by branch
      * - Last 7 days Attendance by branch
      */
@@ -26,14 +23,18 @@ class DashboardController extends Controller
     {
         $dto = DashboardFilterDTO::fromRequest($request);
 
-        $data = $this->dashboardCacheService->rememberDashboard(
-            $dto,
-            fn (): array => $this->dashboardService->getDashboardData($dto)
-        );
+        $pendingCounts = $this->dashboardService->getPendingCounts($dto);
+        $attendanceData = $this->dashboardService->getAttendanceSummaries($dto);
+        $maintenanceAlerts = $this->dashboardService->getMaintenanceAlerts($dto);
 
         return response()->json([
             'success' => true,
-            'data' => $data,
+            'data' => [
+                'pending_requests'       => $pendingCounts,
+                'maintenance_alerts'     => $maintenanceAlerts,
+                'today_attendance'       => $attendanceData['today_attendance'],
+                'last_7_days_attendance' => $attendanceData['last_7_days_attendance'],
+            ]
         ]);
     }
 }
