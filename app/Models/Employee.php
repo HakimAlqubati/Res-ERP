@@ -51,7 +51,11 @@ class Employee extends Model implements Auditable
     
     public function pendingTerminationRequest()
     {
-        return $this->hasOne(EmployeeServiceTermination::class)->pending()->latestOfMany();
+        return $this->hasOne(EmployeeServiceTermination::class)->ofMany([
+            'id' => 'max',
+        ], function ($query) {
+            $query->where('status', EmployeeServiceTermination::STATUS_PENDING);
+        });
     }
 
     protected $table = 'hr_employees';
