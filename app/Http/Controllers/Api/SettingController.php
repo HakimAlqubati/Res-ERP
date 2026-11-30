@@ -38,7 +38,8 @@ class SettingController extends Controller
             ];
         });
 
-        return response()->json($data);
+        return response()->json($data)
+    ->header('Cache-Control', 'public, max-age=300');
     }
 
     public function getCompanyLogo()
