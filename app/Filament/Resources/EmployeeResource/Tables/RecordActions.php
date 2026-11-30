@@ -261,7 +261,7 @@ class RecordActions
                         ->maxLength(255),
                     Select::make('branch_id')
                         ->label(__('lang.branch'))
-                        ->options(Branch::active()->pluck('name', 'id'))
+                        ->options(fn () => Branch::active()->pluck('name', 'id'))
                         ->required()
                         ->searchable()
                         ->preload(),

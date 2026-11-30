@@ -24,6 +24,7 @@ use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TrashedFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Throwable;
 
@@ -32,7 +33,9 @@ class EmployeeTable
     public static function configure(Table $table): Table
     {
         return $table->striped()
-        ->deferLoading()
+            ->modifyQueryUsing(fn (Builder $query) => $query->withExists([
+                'user' => fn ($q) => $q->withTrashed(),
+            ]))
             ->paginated([10, 25, 50, 100])
 
             ->defaultSort('id', 'desc')
@@ -45,6 +48,12 @@ class EmployeeTable
                 ImageColumn::make('avatar')->label('Avatar')
                     ->circular()
                     ->disk('s3')
+                    ->visibility('public')
+                    ->checkFileExistence(false)
+                    ->extraImgAttributes([
+                        'loading' => 'lazy',
+                        'onerror' => "this.onerror=null;this.src='".asset('imgs/avatar.png')."';",
+                    ])
                     ->toggleable()
                     ->defaultImageUrl(asset('imgs/avatar.png')),
                 TextColumn::make('employee_no')
@@ -258,13 +267,14 @@ class EmployeeTable
                 SelectFilter::make('branch_id')
                     ->searchable()
                     ->multiple()
-                    ->label(__('lang.branch'))->options(Branch::active()->forBranchManager('id')->get()->pluck('name', 'id')->toArray()),
+                    ->label(__('lang.branch'))
+                    ->options(fn () => Branch::active()->forBranchManager('id')->pluck('name', 'id')->toArray()),
                 SelectFilter::make('nationality')
                     ->searchable()
                     ->multiple()
                     ->preload()
                     ->label(__('lang.nationality'))
-                    ->options(getNationalities()),
+                    ->options(fn () => getNationalities()),
                 SelectFilter::make('active')
                     ->options([
                         1 => __('lang.active'),
@@ -284,7 +294,7 @@ class EmployeeTable
                     }),
                 SelectFilter::make('employee_type')
                     ->label(__('lang.role_type'))
-                    ->options(UserType::where('active', 1)->pluck('name', 'id')->toArray())
+                    ->options(fn () => UserType::where('active', 1)->pluck('name', 'id')->toArray())
                     ->searchable()
                     ->multiple(),
                 SelectFilter::make('payment_method_id')
