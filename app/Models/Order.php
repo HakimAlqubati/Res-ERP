@@ -128,6 +128,10 @@ class Order extends Model implements Auditable
     // attribute to get items count
     public function getItemCountAttribute()
     {
+        if (array_key_exists('order_details_count', $this->attributes)) {
+            return (int) $this->attributes['order_details_count'];
+        }
+
         return $this->orderDetails?->count();
     }
     // attribute to get total amount

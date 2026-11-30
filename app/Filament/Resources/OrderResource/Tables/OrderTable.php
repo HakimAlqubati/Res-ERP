@@ -51,8 +51,11 @@ class OrderTable
         }
         return $table
         ->headerActions([RefreshAction::make()])
+            ->modifyQueryUsing(fn (Builder $query) => $query
+                ->with(['branch:id,name,store_id', 'customer:id,name'])
+                ->withCount('orderDetails')
+            )
             ->paginated($pagination)
-            ->deferLoading()
             ->striped()
             ->extremePaginationLinks()
             ->recordUrl(fn(Order $record): string => OrderResource::getUrl('view', ['record' => $record]))
@@ -111,6 +114,7 @@ class OrderTable
                 TextColumn::make(
                     'total_amount'
                 )->label(__('lang.total_amount'))->alignCenter(true)
+                    ->toggleable(isToggledHiddenByDefault: true)
                     ->numeric()
                     ->hidden(fn(): bool => isStoreManager())
                     ->state(function (Order $record, OrderCostAnalysisService $service) {

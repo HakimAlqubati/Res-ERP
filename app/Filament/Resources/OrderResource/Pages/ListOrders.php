@@ -14,6 +14,7 @@ use Filament\Forms\Components\FileUpload;
 use Filament\Pages\Actions;
 use Filament\Resources\Pages\ListRecords;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Maatwebsite\Excel\Facades\Excel;
@@ -21,6 +22,8 @@ use Maatwebsite\Excel\Facades\Excel;
 class ListOrders extends ListRecords
 {
     protected static string $resource = OrderResource::class;
+
+    protected ?array $cachedTabStatusCounts = null;
 
     public function getTitle(): string
     {
@@ -71,24 +74,42 @@ class ListOrders extends ListRecords
 
 
     /**
+     * Fetch order counts grouped by status in a single query (memoized per request).
+     */
+    protected function getTabStatusCounts(): array
+    {
+        if ($this->cachedTabStatusCounts !== null) {
+            return $this->cachedTabStatusCounts;
+        }
+
+        return $this->cachedTabStatusCounts = Order::query()
+            ->forBranchManager()
+            ->whereHas('branch', function ($query) {
+                $query->where('type', '!=', Branch::TYPE_RESELLER);
+            })
+            ->whereHas('orderDetails')
+            ->select('status', DB::raw('COUNT(*) as aggregate'))
+            ->groupBy('status')
+            ->pluck('aggregate', 'status')
+            ->map(fn ($count) => (int) $count)
+            ->all();
+    }
+
+    /**
      * Define tabs for all delivery statuses.
      */
     public function getTabs(): array
     {
         $statuses = Order::getStatusLabels();
+        $countsByStatus = $this->getTabStatusCounts();
+        $totalCount = array_sum($countsByStatus);
 
         // "All Orders" tab
         $tabs = [
             'all' => Tab::make(__('All Orders'))
                 ->modifyQueryUsing(fn(Builder $query) => $query) // No filtering
                 ->icon('heroicon-o-circle-stack')
-                ->badge(Order::query()
-                    ->forBranchManager()
-                    ->whereHas('branch', function ($query) {
-                        $query->where('type', '!=', Branch::TYPE_RESELLER); // غيّر "warehouse" لنوع الفرع الذي تريده
-                    })
-                    ->whereHas('orderDetails')
-                    ->count())
+                ->badge($totalCount)
                 ->badgeColor('gray'),
         ];
 
@@ -97,13 +118,7 @@ class ListOrders extends ListRecords
             $tabs[$status] = Tab::make($label)
                 ->modifyQueryUsing(fn(Builder $query) => $query->where('status', $status))
                 ->icon(Order::getStatusIcon($status))
-                ->badge(Order::query()->forBranchManager()
-                    ->whereHas('branch', function ($query) {
-                        $query->where('type', '!=', Branch::TYPE_RESELLER); // غيّر "warehouse" لنوع الفرع الذي تريده
-                    })
-                    ->where('status', $status)
-                    ->whereHas('orderDetails')
-                    ->count())
+                ->badge($countsByStatus[$status] ?? 0)
                 ->badgeColor(Order::getBadgeColor($status));
         }
 
