@@ -1103,6 +1103,8 @@ Route::get('/_debugCheck', fn() => [
 
 Route::get('/reports/purchase-grn', [PurchaseGrnReportController::class, 'index'])
     ->name('reports.purchase-grn')->middleware('auth:web');
+Route::get('/reports/employee-branch-transfers', [\App\Http\Controllers\Reports\EmployeeBranchTransferReportController::class, 'index'])
+    ->name('reports.employee-branch-transfers')->middleware('auth:web');
 Route::middleware(['web', 'auth'])->group(function () {
     Route::get('/admin/purchase-invoices/{purchaseInvoice}/print', [PurchaseInvoicePrintController::class, 'show'])
         ->name('purchase-invoices.print');
