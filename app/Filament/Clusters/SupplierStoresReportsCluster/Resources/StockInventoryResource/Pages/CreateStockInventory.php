@@ -22,13 +22,13 @@ class CreateStockInventory extends CreateRecord
     public function getInventoryRowData($productId, $unitId, $storeId): array
     {
         $service = new \App\Services\MultiProductsInventoryService(null, $productId, $unitId, $storeId);
-        $remainingQty = (float) ($service->getInventoryForProduct($productId)[0]['remaining_qty'] ?? 0);
+        $remainingQty = ((float) ($service->getInventoryForProduct($productId)[0]['remaining_qty'] ?? 0)) + 0.0;
 
         $unitPrice = \App\Models\UnitPrice::where('product_id', $productId)
             ->where('unit_id', $unitId)
             ->first();
 
-        $packageSize = (float) ($unitPrice?->package_size ?? 0);
+        $packageSize = ((float) ($unitPrice?->package_size ?? 0)) + 0.0;
 
         return [
             'package_size' => $packageSize,

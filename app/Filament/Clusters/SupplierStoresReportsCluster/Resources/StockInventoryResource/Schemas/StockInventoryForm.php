@@ -106,10 +106,10 @@ class StockInventoryForm
 
                 foreach ($unitPrices as $u) {
                     $unitId      = $u->unit_id;
-                    $packageSize = (float) ($u->package_size ?? 0);
+                    $packageSize = self::normalizeFloat($u->package_size ?? 0);
 
                     $service      = new MultiProductsInventoryService(null, $product->id, $unitId, $storeId);
-                    $remainingQty = (float) ($service->getInventoryForProduct($product->id)[0]['remaining_qty'] ?? 0);
+                    $remainingQty = self::normalizeFloat($service->getInventoryForProduct($product->id)[0]['remaining_qty'] ?? 0);
 
                     $rowInventoryCache[$unitId] = [
                         'package_size'  => $packageSize,
@@ -117,8 +117,8 @@ class StockInventoryForm
                     ];
                 }
 
-                $defaultPackage = (float) ($rowInventoryCache[$firstUnitId]['package_size'] ?? 0);
-                $defaultRemain  = (float) ($rowInventoryCache[$firstUnitId]['remaining_qty'] ?? 0);
+                $defaultPackage = self::normalizeFloat($rowInventoryCache[$firstUnitId]['package_size'] ?? 0);
+                $defaultRemain  = self::normalizeFloat($rowInventoryCache[$firstUnitId]['remaining_qty'] ?? 0);
 
                 return [
                     'product_id'        => $product->id,
@@ -175,23 +175,23 @@ class StockInventoryForm
                     }
 
                     $service      = new MultiProductsInventoryService(null, $productId, $unitId, $storeId);
-                    $remainingQty = (float) ($service->getInventoryForProduct($productId)[0]['remaining_qty'] ?? 0);
+                    $remainingQty = self::normalizeFloat($service->getInventoryForProduct($productId)[0]['remaining_qty'] ?? 0);
 
                     $item['system_quantity'] = $remainingQty;
 
-                    $prevPh     = (float) ($item['physical_quantity'] ?? $remainingQty);
+                    $prevPh     = self::normalizeFloat($item['physical_quantity'] ?? $remainingQty);
                     $userEdited = $prevPh !== (float) $item['system_quantity'];
 
                     if (! $userEdited) {
                         $item['physical_quantity'] = $remainingQty;
                     }
 
-                    $item['difference'] = (float) (($item['physical_quantity'] ?? 0) - $remainingQty);
+                    $item['difference'] = self::normalizeFloat(($item['physical_quantity'] ?? 0) - $remainingQty);
 
                     // حدّث الكاش للوحدة الحالية
                     $cache = (array) ($item['rowInventoryCache'] ?? []);
                     $cache[$unitId] = [
-                        'package_size'  => (float) ($cache[$unitId]['package_size'] ?? ($item['package_size'] ?? 0)),
+                        'package_size'  => self::normalizeFloat($cache[$unitId]['package_size'] ?? ($item['package_size'] ?? 0)),
                         'remaining_qty' => $remainingQty,
                     ];
                     $item['rowInventoryCache'] = $cache;
@@ -463,10 +463,10 @@ class StockInventoryForm
                                         $cache = [];
                                         foreach ($units as $u) {
                                             $unitId      = $u->unit_id;
-                                            $packageSize = (float) ($u->package_size ?? 0);
+                                            $packageSize = self::normalizeFloat($u->package_size ?? 0);
 
                                             $service       = new MultiProductsInventoryService(null, $state, $unitId, $storeId);
-                                            $remainingQty  = (float) ($service->getInventoryForProduct($state)[0]['remaining_qty'] ?? 0);
+                                            $remainingQty  = self::normalizeFloat($service->getInventoryForProduct($state)[0]['remaining_qty'] ?? 0);
 
                                             $cache[$unitId] = [
                                                 'package_size'  => $packageSize,
@@ -478,8 +478,8 @@ class StockInventoryForm
                                         $firstUnitId = array_key_first($unitsList);
                                         $set('unit_id', $firstUnitId);
 
-                                        $defaultPackage = (float) ($cache[$firstUnitId]['package_size'] ?? 0);
-                                        $defaultRemain  = (float) ($cache[$firstUnitId]['remaining_qty'] ?? 0);
+                                        $defaultPackage = self::normalizeFloat($cache[$firstUnitId]['package_size'] ?? 0);
+                                        $defaultRemain  = self::normalizeFloat($cache[$firstUnitId]['remaining_qty'] ?? 0);
                                         $set('package_size', $defaultPackage);
                                         $set('system_quantity', $defaultRemain);
                                         $set('physical_quantity', $defaultRemain);
@@ -512,8 +512,8 @@ class StockInventoryForm
                                             $set('rowInventoryCache', cache);
                                           }
 
-                                          const pkg = Number(data?.package_size ?? 0);
-                                          const rem = Number(data?.remaining_qty ?? 0);
+                                          const pkg = Number(data?.package_size ?? 0) || 0;
+                                          const rem = Number(data?.remaining_qty ?? 0) || 0;
 
                                           const prevSys = Number($get('system_quantity'));
                                           const prevPh  = Number($get('physical_quantity'));
@@ -526,8 +526,8 @@ class StockInventoryForm
                                             $set('physical_quantity', rem);
                                           }
 
-                                          const ph = Number($get('physical_quantity') ?? rem);
-                                          $set('difference', +(ph - rem).toFixed(4));
+                                          const ph = Number($get('physical_quantity') ?? rem) || 0;
+                                          $set('difference', +(ph - rem).toFixed(4) || 0);
                                         })();
                                     JS)
                                     ->columnSpan(2)->required(),
@@ -543,9 +543,9 @@ class StockInventoryForm
                                     ->prefixIcon('heroicon-o-pencil-square')
                                     ->prefixIconColor('danger')
                                     ->afterStateUpdatedJs(<<<'JS'
-                                        const sys = Number($get('system_quantity') ?? 0);
-                                        const ph  = Number($state ?? 0);
-                                        const diff = +(ph - sys).toFixed(4);
+                                        const sys = Number($get('system_quantity') ?? 0) || 0;
+                                        const ph  = Number($state ?? 0) || 0;
+                                        const diff = +(ph - sys).toFixed(4) || 0;
                                         $set('difference', diff);
                                     JS)
                                     ->minValue(0)
@@ -626,5 +626,20 @@ class StockInventoryForm
                 ]
             );
         }
+    }
+
+    /**
+     * Normalize floating-point zero (-0.0) and non-finite values to 0.0
+     * so JSON serialization remains identical across Livewire snapshots.
+     */
+    private static function normalizeFloat(mixed $value): float
+    {
+        $float = (float) $value;
+
+        if (! is_finite($float) || $float == 0) {
+            return 0.0;
+        }
+
+        return $float;
     }
 }

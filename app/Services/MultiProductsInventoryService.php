@@ -222,7 +222,7 @@ class MultiProductsInventoryService
         $totalBaseOut = $queryOut->sum(DB::raw('IFNULL(base_quantity, quantity * package_size)'));
 
         $remainingBaseQty = $totalBaseIn - $totalBaseOut;
-        $remainingBaseQty = round($remainingBaseQty, 4);
+        $remainingBaseQty = round($remainingBaseQty, 4) + 0.0;
         $remQty = $totalIn - $totalOut;
 
         $unitPrices = $this->getProductUnitPrices($productId);
@@ -241,12 +241,12 @@ class MultiProductsInventoryService
 
             if ($unitPrice['package_size'] <= 0) continue;
             $packageSize = $unitPrice['package_size']; // يضمن عدم القسمة على صفر
-            $remainingQty = round($remQty / $packageSize, 4);
+            $remainingQty = round($remQty / $packageSize, 4) + 0.0;
             $allowsFraction = $unitPrice['is_fractional'];
 
-            $remainingBaseQty = round($remainingBaseQty / $packageSize, 4);
+            $remainingBaseQty = round($remainingBaseQty / $packageSize, 4) + 0.0;
 
-            $remainingQty = round($remainingQty, 4);
+            $remainingQty = round($remainingQty, 4) + 0.0;
             // if ($allowsFraction) {
             //     $remainingQty = round($remainingQty,4);
             // } else {
