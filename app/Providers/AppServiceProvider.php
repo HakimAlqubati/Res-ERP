@@ -96,6 +96,13 @@ class AppServiceProvider extends ServiceProvider
         StockInventory::observe(StockInventoryObserver::class);
         \App\Models\PayrollRun::observe(\App\Observers\PayrollRunObserver::class);
         \App\Models\Payroll::observe(\App\Observers\PayrollObserver::class);
+        foreach ([\App\Models\PayrollRun::class, \App\Models\PenaltyDeduction::class, \App\Models\SalaryTransaction::class] as $payrollBadgeModel) {
+            $payrollBadgeModel::saved(fn () => \App\Filament\Pages\PayrollLinks::clearBadgeCache());
+            $payrollBadgeModel::deleted(fn () => \App\Filament\Pages\PayrollLinks::clearBadgeCache());
+            if (method_exists($payrollBadgeModel, 'restored')) {
+                $payrollBadgeModel::restored(fn () => \App\Filament\Pages\PayrollLinks::clearBadgeCache());
+            }
+        }
         LeaveType::observe(LeaveTypeObserver::class);
         \App\Models\MaintenanceCost::observe(\App\Observers\MaintenanceCostObserver::class);
 

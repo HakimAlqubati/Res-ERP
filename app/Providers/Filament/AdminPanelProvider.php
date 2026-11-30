@@ -40,6 +40,7 @@ use App\Filament\Pages\Auth\CustomLogin;
 use App\Filament\Pages\Dashboard as PagesDashboard;
 use App\Filament\Pages\EmployeeRecords;
 use App\Filament\Pages\InventoryReportLinks;
+use App\Filament\Pages\PayrollLinks;
 use App\Filament\Resources\AppLogs\AppLogResource;
 use App\Filament\Resources\AppVersions\AppVersionResource;
 use App\Filament\Resources\ApprovalResource;
@@ -122,7 +123,7 @@ class AdminPanelProvider extends PanelProvider
                             (isSuperAdmin() || isSystemManager() || isBranchManager() || isFinanceManager() || isHR()) ? HRAttendanceReport::getNavigationItems() : [],
                             (isSuperAdmin() || isSystemManager() || isBranchManager() || isFinanceManager() || isHR()) ? HRTaskReport::getNavigationItems() : [],
                             (isSuperAdmin() || isSystemManager() || isBranchManager() || isFinanceManager() || isMaintenanceManager() || isHR()) ? HRCircularCluster::getNavigationItems() : [],
-                            (isSuperAdmin() || isSystemManager() || isBranchManager() || isFinanceManager()) ? HRSalaryCluster::getNavigationItems() : [],
+                            PayrollLinks::canAccess() ? PayrollLinks::getNavigationItems() : [],
                             (isSuperAdmin() || isSystemManager() || isBranchManager() || isStuff() || isFinanceManager() || isHR()) ? EmployeeApplicationResource::getNavigationItems() : [],
                             // (isSuperAdmin() || isSystemManager()) ? MonthClosureResource::getNavigationItems() : [],
                         ));
@@ -395,6 +396,10 @@ class AdminPanelProvider extends PanelProvider
             ->renderHook(
                 PanelsRenderHook::SIDEBAR_START, // بداية الشريط الجانبي
                 fn(): string => view('filament.partials.sidebar-search')->render()
+            )
+            ->renderHook(
+                PanelsRenderHook::PAGE_HEADER_ACTIONS_BEFORE,
+                fn(array $scopes = []): string => PayrollLinks::renderClusterBackAction($scopes)
             )
             ->renderHook(
                 PanelsRenderHook::HEAD_END,
