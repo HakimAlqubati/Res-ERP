@@ -147,12 +147,16 @@ class EmployeeTable
                     ->searchable(isIndividual: false, isGlobal: false),
                 TextColumn::make('serviceTermination.termination_date')
                     ->label(__('lang.termination_date'))
+                    ->getStateUsing(fn ($record) => $record->active ? null : $record->serviceTermination?->termination_date)
                     ->date()
+                    ->placeholder('-')
                     ->sortable()
                     ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('serviceTermination.termination_reason')
                     ->label(__('lang.termination_reason'))
+                    ->getStateUsing(fn ($record) => $record->active ? null : $record->serviceTermination?->termination_reason)
                     ->limit(40)
+                    ->placeholder('-')
                     ->tooltip(fn ($state) => $state)
                     ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('salary')->sortable()->label(__('lang.salary'))

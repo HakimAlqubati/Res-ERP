@@ -95,9 +95,9 @@ class AdminPanelProvider extends PanelProvider
         return $panel
 
             ->brandName('Workbench')
-            ->favicon(asset('storage/logo/default.png'))
-            ->brandLogo(asset('storage/logo/default.png'))
-            ->darkModeBrandLogo(asset('storage/logo/default-wb.png'))
+            ->favicon(asset('default.png'))
+            ->brandLogo(asset('default.png'))
+            ->darkModeBrandLogo(asset('default-wb.png'))
             ->brandLogoHeight('3.0rem')
             ->navigation(function (NavigationBuilder $builder): NavigationBuilder {
                 // app(IsTenant::class)::checkCurrent() && app(IsTenant::class)::current()->id

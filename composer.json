@@ -75,7 +75,8 @@
             "public/",
             "public/uploads/",
             "storage/",
-            "bootstrap/cache/"
+            "bootstrap/cache/",
+            "vendor/google/apiclient-services/"
         ]
     },
     "autoload-dev": {
@@ -94,17 +95,14 @@
         "classmap-authoritative": false,
         "preferred-install": "dist",
         "sort-packages": true,
+        "platform": {
+            "php": "8.2.36"
+        },
         "allow-plugins": {
             "pestphp/pest-plugin": true,
             "php-http/discovery": true,
             "wikimedia/composer-merge-plugin": false
-        },
-        "exclude-from-classmap": [
-            "node_modules/",
-            "public/",
-            "storage/",
-            "bootstrap/cache/"
-        ]
+        }
     },
     "minimum-stability": "stable",
     "prefer-stable": true

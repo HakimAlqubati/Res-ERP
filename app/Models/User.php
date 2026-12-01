@@ -120,11 +120,7 @@ class User extends Authenticatable implements FilamentUser, Auditable
 
     public function canAccessPanel(Panel $panel): bool
     {
-        if (! $this->active) {
-            return false;
-        }
-
-        if ($this->employee && $this->employee->pendingTerminationRequest()->exists()) {
+        if (! app(\App\Modules\HR\Employee\Services\AuthEligibilityService::class)->canAuthenticate($this)) {
             return false;
         }
 
@@ -147,11 +143,7 @@ class User extends Authenticatable implements FilamentUser, Auditable
             return false;
         }
 
-        if (! $this->active) {
-            return false;
-        }
-
-        if ($this->employee && $this->employee->pendingTerminationRequest()->exists()) {
+        if (! app(\App\Modules\HR\Employee\Services\AuthEligibilityService::class)->canAuthenticate($this)) {
             return false;
         }
 

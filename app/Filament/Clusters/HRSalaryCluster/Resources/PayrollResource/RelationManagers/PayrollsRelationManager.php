@@ -47,15 +47,21 @@ class PayrollsRelationManager extends RelationManager
             ->recordTitleAttribute('employee')
             ->modifyQueryUsing(function (Builder $query): Builder {
                 $query->with(['employee.branch', 'branch'])
-                      ->leftJoin('hr_employee_service_terminations', 'hr_employee_service_terminations.employee_id', '=', 'hr_payrolls.employee_id');
+                      ->leftJoin('hr_employee_service_terminations', function ($join) {
+                          $join->on('hr_employee_service_terminations.employee_id', '=', 'hr_payrolls.employee_id')
+                               ->whereRaw('hr_employee_service_terminations.id = (SELECT MAX(t.id) FROM hr_employee_service_terminations t WHERE t.employee_id = hr_payrolls.employee_id AND t.deleted_at IS NULL)');
+                      });
+
+                $periodSalaryExpr = \App\Modules\HR\Payroll\Services\EmployeeSalaryResolver::payrollPeriodSalarySubquery();
 
                 if ($this->isShowingBranchSplits()) {
-                    return $query->select('hr_payrolls.*', 'hr_employee_service_terminations.termination_reason');
+                    return $query
+                        ->select('hr_payrolls.*', 'hr_employee_service_terminations.termination_reason')
+                        ->selectRaw("({$periodSalaryExpr}) as period_salary");
                 }
 
                 return $query
-                 
-                    ->selectRaw('
+                    ->selectRaw("
                         MIN(hr_payrolls.id) as id,
                         hr_payrolls.payroll_run_id,
                         hr_payrolls.employee_id,
@@ -88,8 +94,9 @@ class PayrollsRelationManager extends RelationManager
                         MAX(hr_payrolls.updated_at) as updated_at,
                         MAX(hr_employee_service_terminations.termination_reason) as termination_reason,
                         MAX(hr_employee_service_terminations.notes) as termination_notes,
+                        ({$periodSalaryExpr}) as period_salary,
                         1 as is_grouped_row
-                    ')
+                    ")
                     ->groupBy('hr_payrolls.payroll_run_id', 'hr_payrolls.employee_id', 'hr_payrolls.year', 'hr_payrolls.month');
             })
             ->columns([
@@ -127,8 +134,14 @@ class PayrollsRelationManager extends RelationManager
                 Tables\Columns\TextColumn::make('base_salary')
                     ->label('Base')
                     ->numeric()->alignCenter()
+                    ->getStateUsing(fn (Payroll $record) => (float) ($record->getAttribute('period_salary') ?? $record->period_salary))
                     ->formatStateUsing(fn($state) => formatMoneyWithCurrency($state))
-                    ->sortable(),
+                    ->sortable(query: function (Builder $query, string $direction): Builder {
+                        $safeDir = strtolower($direction) === 'desc' ? 'desc' : 'asc';
+                        $periodSalaryExpr = \App\Modules\HR\Payroll\Services\EmployeeSalaryResolver::payrollPeriodSalarySubquery();
+
+                        return $query->orderByRaw("({$periodSalaryExpr}) {$safeDir}");
+                    }),
 
 
 
@@ -222,11 +235,14 @@ class PayrollsRelationManager extends RelationManager
                         ->color('info')
                         ->icon('heroicon-o-arrow-down-on-square-stack')
                         ->action(function (Payroll $record) {
+                            $payrollIds = $this->payrollIdsForDisplay($record);
                             $transactions = SalaryTransaction::query()
-                                ->whereIn('payroll_id', $this->payrollIdsForDisplay($record))
+                                ->whereIn('payroll_id', $payrollIds)
                                 ->get();
                             $employeeName = $record->employee?->name ?? 'Employee';
-                            $netSalary = (float) $record->getRawOriginal('net_salary');
+                            $netSalary = (float) Payroll::query()
+                                ->whereIn('id', $payrollIds)
+                                ->sum('net_salary');
                             $fileName = 'transactions-' . $employeeName . '.xlsx';
                             return Excel::download(new PayrollTransactionsExport($transactions, $employeeName, $netSalary), $fileName);
                         }),

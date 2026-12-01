@@ -76,7 +76,7 @@ class AttendanceDataFetcher
             ->where('status', EmployeeOvertime::STATUS_APPROVED)
             ->day()
             ->where('date', $dateStr)
-            ->select('employee_id', 'hours', 'date')
+            ->select('id', 'employee_id', 'period_id', 'start_time', 'hours', 'date')
             ->get()
             ->groupBy('employee_id');
 
@@ -86,7 +86,9 @@ class AttendanceDataFetcher
             ->get(['id', 'name', 'start_at', 'end_at', 'day_and_night'])
             ->keyBy('id');
 
-        return compact('histories', 'attendances', 'leaves', 'terminations', 'overtimes', 'workPeriodMap');
+        $holidays = \App\Modules\HR\Holidays\Processors\OfficialHolidayAttendanceProcessor::loadConfirmedForRange($dateStr, $dateStr);
+
+        return compact('histories', 'attendances', 'leaves', 'terminations', 'overtimes', 'workPeriodMap', 'holidays');
     }
 
     /**
@@ -148,7 +150,7 @@ class AttendanceDataFetcher
             ->where('status', EmployeeOvertime::STATUS_APPROVED)
             ->day()
             ->whereBetween('date', [$startDateStr, $endDateStr])
-            ->select('hours', 'date')
+            ->select('id', 'employee_id', 'period_id', 'start_time', 'hours', 'date')
             ->get()
             ->groupBy('date');
 
@@ -158,7 +160,9 @@ class AttendanceDataFetcher
             ->get(['id', 'name', 'start_at', 'end_at', 'day_and_night'])
             ->keyBy('id');
 
-        return compact('histories', 'attendances', 'leaves', 'terminations', 'overtimes', 'workPeriodMap');
+        $holidays = \App\Modules\HR\Holidays\Processors\OfficialHolidayAttendanceProcessor::loadConfirmedForRange($startDateStr, $endDateStr);
+
+        return compact('histories', 'attendances', 'leaves', 'terminations', 'overtimes', 'workPeriodMap', 'holidays');
     }
 
     /**
@@ -227,7 +231,7 @@ class AttendanceDataFetcher
             ->where('status', EmployeeOvertime::STATUS_APPROVED)
             ->day()
             ->whereBetween('date', [$startDateStr, $endDateStr])
-            ->select('employee_id', 'hours', 'date')
+            ->select('id', 'employee_id', 'period_id', 'start_time', 'hours', 'date')
             ->get()
             ->groupBy(['employee_id', 'date']);
 
@@ -242,7 +246,9 @@ class AttendanceDataFetcher
             ->get(['id', 'name', 'start_at', 'end_at', 'day_and_night'])
             ->keyBy('id');
 
-        return compact('histories', 'attendances', 'leaves', 'terminations', 'overtimes', 'workPeriodMap');
+        $holidays = \App\Modules\HR\Holidays\Processors\OfficialHolidayAttendanceProcessor::loadConfirmedForRange($startDateStr, $endDateStr);
+
+        return compact('histories', 'attendances', 'leaves', 'terminations', 'overtimes', 'workPeriodMap', 'holidays');
     }
 
 
