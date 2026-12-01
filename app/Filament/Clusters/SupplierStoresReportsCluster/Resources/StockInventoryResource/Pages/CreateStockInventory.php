@@ -58,7 +58,7 @@ class CreateStockInventory extends CreateRecord
             ->where('unit_id', $unitId)
             ->first();
 
-        $packageSize = (float) ($unitPrice?->package_size ?? 0);
+        $packageSize = ((float) ($unitPrice?->package_size ?? 0)) + 0.0;
 
         $baseRem = (float) DB::table('inventory_transactions')
             ->whereNull('deleted_at')

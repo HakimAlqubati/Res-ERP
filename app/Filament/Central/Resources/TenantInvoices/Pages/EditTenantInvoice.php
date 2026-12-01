@@ -1,15 +1,16 @@
 <?php
 
-namespace App\Filament\Resources\TenantResource\Pages;
+declare(strict_types=1);
 
+namespace App\Filament\Central\Resources\TenantInvoices\Pages;
+
+use App\Filament\Central\Resources\TenantInvoices\TenantInvoiceResource;
 use Filament\Actions\DeleteAction;
-use App\Filament\Resources\TenantResource;
-use Filament\Actions;
 use Filament\Resources\Pages\EditRecord;
 
-class EditTenant extends EditRecord
+class EditTenantInvoice extends EditRecord
 {
-    protected static string $resource = TenantResource::class;
+    protected static string $resource = TenantInvoiceResource::class;
 
     protected function getHeaderActions(): array
     {

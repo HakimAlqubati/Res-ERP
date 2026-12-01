@@ -60,7 +60,7 @@ class EmployeeActions
                                         Select::make('branch_id')
                                             ->label(__('lang.select_new_branch'))
                                             ->searchable()
-                                            ->options(Branch::query()
+                                            ->options(fn () => Branch::query()
                                                 ->where('active', true)
                                                 ->pluck('name', 'id'))
                                             ->required()
@@ -182,7 +182,7 @@ class EmployeeActions
                                     ->schema([
                                         Select::make('branch_id')
                                             ->label(__('lang.branch'))
-                                            ->options(Branch::all()->pluck('name', 'id'))
+                                            ->options(fn () => Branch::query()->pluck('name', 'id'))
                                             ->disabled()
                                             ->columnSpan(1),
                                         DatePicker::make('start_at')

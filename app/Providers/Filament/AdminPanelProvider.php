@@ -54,12 +54,12 @@ use App\Filament\Resources\ProductResource;
 use App\Filament\Resources\SettingResource;
 // use App\Filament\Resources\Shield\RoleResource;
 use App\Filament\Resources\SystemSettingResource;
-use App\Filament\Resources\TenantResource;
 use App\Filament\Resources\UserResource;
 use App\Filament\Resources\UserTypeResource;
 use App\Filament\Resources\VisitLogResource;
 use App\Http\Middleware\CheckUserActive;
 use App\Models\CustomTenantModel;
+use App\Models\TenantInvoice;
 // use BezhanSalleh\FilamentShield\FilamentShieldPlugin;
 use Coolsam\Modules\ModulesPlugin;
 use Filament\Enums\ThemeMode;
@@ -102,7 +102,7 @@ class AdminPanelProvider extends PanelProvider
             ->navigation(function (NavigationBuilder $builder): NavigationBuilder {
                 // app(IsTenant::class)::checkCurrent() && app(IsTenant::class)::current()->id
                 $currentTenant = app(IsTenant::class)::current();
-                if ($currentTenant) {
+                if ($currentTenant && ! $currentTenant instanceof CustomTenantModel) {
                     $currentTenant = CustomTenantModel::find($currentTenant->id);
                 }
 
@@ -141,12 +141,12 @@ class AdminPanelProvider extends PanelProvider
                             (isSuperAdmin() || isSystemManager() || isBranchManager() || isStoreManager() || isSuperVisor()) ?  MainOrdersCluster::getNavigationItems() : [],
                             (isSuperAdmin() || isSystemManager() || isBranchManager() || isStoreManager() || isSuperVisor()) ?  OrderReportsCluster::getNavigationItems() : [],
                             (isSuperAdmin() || isSystemManager() || isBranchManager() || isStoreManager() || isSuperVisor()) ?  POSIntegrationCluster::getNavigationItems() : [],
-                            (isSuperAdmin() || isSystemManager() || isBranchManager() || isStoreManager() || isSuperVisor()) ?  ResellersCluster::getNavigationItems() : [],
+                            (isSuperAdmin() || isSystemManager() || isStoreManager() || isSuperVisor() || isFinanceManager()) ?  ResellersCluster::getNavigationItems() : [],
                             (isSuperAdmin() || isSystemManager() || isBranchManager() || isStoreManager() || isSuperVisor()) ?  ManufacturingBranchesCluster::getNavigationItems() : [],
                             (isSuperAdmin() || isSystemManager() || isBranchManager() || isStoreManager()) ?  ProductUnitCluster::getNavigationItems() : [],
                             (isSuperAdmin() || isSystemManager() || isBranchManager() || isStoreManager()) ?  HalalLabelReportResource::getNavigationItems() : [],
                             //  (isSuperAdmin() || isSystemManager() || isBranchManager() || isStoreManager()) ?  ReportOrdersCluster::getNavigationItems(): [], 
-                            (isSuperAdmin() || isSystemManager() || isBranchManager() || isStoreManager() || isSuperVisor() || isAccountant() || isHR()) ?  SupplierCluster::getNavigationItems() : [],
+                            (isSuperAdmin() || isSystemManager() || isStoreManager() || isSuperVisor() || isAccountant() || isFinanceManager() || isHR()) ?  SupplierCluster::getNavigationItems() : [],
                             (isSuperAdmin() || isSystemManager() || isBranchManager() || isStoreManager()) ?  SupplierStoresReportsCluster::getNavigationItems() : [],
                             (isSuperAdmin() || isSystemManager()) ?  InventoryManagementCluster::getNavigationItems() : [],
                             InventoryReportLinks::canAccess() ?  InventoryReportLinks::getNavigationItems() : [],
@@ -226,15 +226,6 @@ class AdminPanelProvider extends PanelProvider
                         //     ->items(array_merge(
                         //         (isSuperAdmin() || isSystemManager()) ? AreaManagementCluster::getNavigationItems() : [],
                         //     )),
-                        NavigationGroup::make('Tenants')
-                            ->items(array_merge(
-                                (isSuperAdmin() && ((count(explode('.', request()->getHost())) == 1 && env('APP_ENV') == 'local')
-                                    || (count(explode('.', request()->getHost())) == 2 && env('APP_ENV') == 'production')
-
-                                )
-                                    || env('APP_ENV') == 'local' && env('APP_URL') == 'https://workbench.test/' && isSuperAdmin())
-                                    ? TenantResource::getNavigationItems() : [],
-                            )),
                         NavigationGroup::make('AppLogs')
                             ->items(array_merge(
                                 (isHakimOrAdel()) ? AppLogResource::getNavigationItems() : [],
@@ -316,8 +307,6 @@ class AdminPanelProvider extends PanelProvider
                 CheckUserActive::class,
             ])
             ->sidebarCollapsibleOnDesktop()
-            // ->discoverResources(in: app_path('Filament/Resources'), for: 'App\\Filament\\Resources')
-            ->discoverPages(in: app_path('Filament/Pages'), for: 'App\\Filament\\Pages')
             ->discoverClusters(in: app_path('Filament/Clusters'), for: 'App\\Filament\\Clusters')
             ->plugins([
                 // FilamentShieldPlugin::make()
@@ -339,7 +328,7 @@ class AdminPanelProvider extends PanelProvider
             ])
 
             ->assets([
-                Css::make('main', '')
+                Css::make('main', public_path('css/app/main.css')),
             ])
             ->spa()
             ->databaseNotifications()
@@ -362,6 +351,28 @@ class AdminPanelProvider extends PanelProvider
                 PanelsRenderHook::TOPBAR_LOGO_AFTER,
                 fn(): string =>
                 view('filament.partials.warning-notify')->render()
+            )
+            ->renderHook(
+                PanelsRenderHook::TOPBAR_LOGO_AFTER,
+                function (): string {
+                    if (! auth()->check() || ! app(IsTenant::class)::checkCurrent()) {
+                        return '';
+                    }
+
+                    $tenant = app(IsTenant::class)::current();
+                    if (! $tenant) {
+                        return '';
+                    }
+
+                    $invoice = TenantInvoice::getMostUrgentWarningForTenant((int) $tenant->getKey());
+                    if (! $invoice) {
+                        return '';
+                    }
+
+                    return view('filament.partials.tenant-invoice-reminder', [
+                        'invoice' => $invoice,
+                    ])->render();
+                }
             )
             ->renderHook(
                 PanelsRenderHook::GLOBAL_SEARCH_AFTER,

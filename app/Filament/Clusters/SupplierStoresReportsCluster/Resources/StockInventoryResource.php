@@ -121,7 +121,7 @@ class StockInventoryResource extends Resource
             return 0;
         }
         // dd($remaningQty,$physicalQty);
-        $difference = round($physicalQty - $remaningQty, 4);
+        $difference = round($physicalQty - $remaningQty, 4) + 0.0;
 
         return $difference;
     }
@@ -190,8 +190,8 @@ class StockInventoryResource extends Resource
 
         // $packageSize = $inventoryFromCache['package_size'] ?? 0;
         // $remaningQty = $inventoryFromCache['remaining_qty'] ?? 0;
-        $packageSize = $unitPrice->package_size ?? 0;
-        $remaningQty = $service->getInventoryForProduct($productId)[0]['remaining_qty'] ?? 0;
+        $packageSize = ((float) ($unitPrice->package_size ?? 0)) + 0.0;
+        $remaningQty = ((float) ($service->getInventoryForProduct($productId)[0]['remaining_qty'] ?? 0)) + 0.0;
 
         $set('system_quantity', $remaningQty);
         $set('physical_quantity', $remaningQty);

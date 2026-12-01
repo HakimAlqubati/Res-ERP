@@ -138,6 +138,10 @@ trait EmployeeAccessorsTrait
 
     public function getHasUserAttribute()
     {
+        if (array_key_exists('user_exists', $this->attributes)) {
+            return (bool) $this->attributes['user_exists'];
+        }
+
         if ($this->user()->withTrashed()->exists()) {
             return true;
         }

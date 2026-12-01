@@ -14,5 +14,15 @@
     "Date Format": "صيغة التاريخ",
     "The invoice total field is required and cannot be empty.": "حقل إجمالي الفاتورة مطلوب .",
     "The invoice total must be greater than zero since items exist in the invoice.": "يجب أن يكون إجمالي الفاتورة أكبر من صفر نظراً لوجود عناصر في الفاتورة.",
-    "The invoice total (:total) does not match the sum of item totals (:sum).": "إجمالي الفاتورة (:total) لا يطابق مجموع العناصر (:sum)."
+    "The invoice total (:total) does not match the sum of item totals (:sum).": "إجمالي الفاتورة (:total) لا يطابق مجموع العناصر (:sum).",
+    "Users": "المستخدمون",
+    "User": "مستخدم",
+    "User Information": "بيانات المستخدم",
+    "Manage the user name, email address, and password.": "إدارة اسم المستخدم والبريد الإلكتروني وكلمة المرور.",
+    "Name": "الاسم",
+    "Email": "البريد الإلكتروني",
+    "Password": "كلمة المرور",
+    "Leave blank to keep the current password.": "اتركه فارغاً للإبقاء على كلمة المرور الحالية.",
+    "Created At": "تاريخ الإنشاء",
+    "You cannot delete your own account.": "لا يمكنك حذف حسابك الحالي."
 }
