@@ -6,7 +6,7 @@ use App\Models\AppLog;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\Store;
-use App\Services\MultiProductsInventoryService;
+use App\Services\Inventory\InventoryBalanceService;
 use App\Services\Stock\StockInventory\InventoryProductCacheService;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
@@ -93,7 +93,11 @@ class StockInventoryForm
             $products = Product::with(['supplyOutUnitPrices.unit'])
                 ->whereIn('id', $slice)->get();
 
-            $rows = $products->map(function ($product) use ($storeId, $unitPreference) {
+            $inventoryDate = $get('inventory_date') ?: now()->toDateString();
+            $unitBalancesByProduct = app(InventoryBalanceService::class)
+                ->getUnitBalancesForProducts($storeId, $products, $inventoryDate);
+
+            $rows = $products->map(function ($product) use ($unitPreference, $unitBalancesByProduct) {
                 $unitPrices  = $product->supplyOutUnitPrices ?? collect();
                 // اختيار الوحدة حسب تفضيل المستخدم (الأصغر أو الأكبر)
                 $selectedUnit = $unitPreference === 'smallest'
@@ -102,31 +106,19 @@ class StockInventoryForm
                 $firstUnitId = $selectedUnit?->unit_id;
 
                 $rowUnitsCache     = $unitPrices->pluck('unit.name', 'unit_id')->toArray();
-                $rowInventoryCache = [];
+                $rowInventoryCache = $unitBalancesByProduct[$product->id] ?? [];
 
-                foreach ($unitPrices as $u) {
-                    $unitId      = $u->unit_id;
-                    $packageSize = self::normalizeFloat($u->package_size ?? 0);
-
-                    $service      = new MultiProductsInventoryService(null, $product->id, $unitId, $storeId);
-                    $remainingQty = self::normalizeFloat($service->getInventoryForProduct($product->id)[0]['remaining_qty'] ?? 0);
-
-                    $rowInventoryCache[$unitId] = [
-                        'package_size'  => $packageSize,
-                        'remaining_qty' => $remainingQty,
-                    ];
-                }
-
-                $defaultPackage = self::normalizeFloat($rowInventoryCache[$firstUnitId]['package_size'] ?? 0);
-                $defaultRemain  = self::normalizeFloat($rowInventoryCache[$firstUnitId]['remaining_qty'] ?? 0);
+                $defaultPackage  = self::normalizeFloat($rowInventoryCache[$firstUnitId]['package_size'] ?? 0);
+                $defaultRemain   = self::normalizeFloat($rowInventoryCache[$firstUnitId]['remaining_qty'] ?? 0);
+                $defaultPhysical = self::normalizeFloat(max(0.0, $defaultRemain));
 
                 return [
                     'product_id'        => $product->id,
                     'unit_id'           => $firstUnitId,
                     'package_size'      => $defaultPackage,
                     'system_quantity'   => $defaultRemain,
-                    'physical_quantity' => $defaultRemain,
-                    'difference'        => 0,
+                    'physical_quantity' => $defaultPhysical,
+                    'difference'        => self::normalizeFloat($defaultPhysical - $defaultRemain),
                     'rowInventoryCache' => $rowInventoryCache,
                     'rowUnitsCache'     => $rowUnitsCache,
                 ];
@@ -155,46 +147,72 @@ class StockInventoryForm
         };
 
         /**
-         * ♻️ تحديث أرصدة جميع الصفحات عند تغيير المخزن مع الحفاظ على تعديلات المستخدم.
+         * ♻️ تحديث أرصدة جميع الصفحات عند تغيير المخزن أو تاريخ الجرد مع الحفاظ على تعديلات المستخدم.
          */
-        $refreshPagesForStore = function (callable $get, callable $set, int $storeId) {
-            $pagesCache  = (array) ($get('details_pages') ?? []);
-            $current     = (array) ($get('page_details') ?? []);
-            $currentPage = (int)   ($get('current_page') ?? 1);
+        $refreshLoadedPages = function (callable $get, callable $set) {
+            $storeId = (int) $get('store_id');
+            if (! $storeId) {
+                return;
+            }
+
+            $inventoryDate = $get('inventory_date') ?: now()->toDateString();
+            $pagesCache    = (array) ($get('details_pages') ?? []);
+            $current       = (array) ($get('page_details') ?? []);
+            $currentPage   = (int)   ($get('current_page') ?? 1);
 
             // احفظ الصفحة الحالية أولاً
-            $pagesCache[$currentPage] = $current;
+            if (! empty($current)) {
+                $pagesCache[$currentPage] = $current;
+            }
+
+            if (empty($pagesCache)) {
+                return;
+            }
+
+            $allProductIds = collect($pagesCache)
+                ->flatten(1)
+                ->pluck('product_id')
+                ->filter()
+                ->map(fn ($id) => (int) $id)
+                ->unique()
+                ->values()
+                ->all();
+
+            if (empty($allProductIds)) {
+                return;
+            }
+
+            $products = Product::with('supplyOutUnitPrices')
+                ->whereIn('id', $allProductIds)
+                ->get();
+
+            $unitBalancesByProduct = app(InventoryBalanceService::class)
+                ->getUnitBalancesForProducts($storeId, $products, $inventoryDate);
 
             foreach ($pagesCache as $pageIdx => $rows) {
-                $updated = collect($rows)->map(function ($item) use ($storeId) {
-                    $productId = $item['product_id'] ?? null;
-                    $unitId    = $item['unit_id'] ?? null;
+                $updated = collect($rows)->map(function ($item) use ($unitBalancesByProduct) {
+                    $productId = (int) ($item['product_id'] ?? 0);
+                    $unitId    = (int) ($item['unit_id'] ?? 0);
 
                     if (! $productId || ! $unitId) {
                         return $item;
                     }
 
-                    $service      = new MultiProductsInventoryService(null, $productId, $unitId, $storeId);
-                    $remainingQty = self::normalizeFloat($service->getInventoryForProduct($productId)[0]['remaining_qty'] ?? 0);
+                    $prevSys    = self::normalizeFloat($item['system_quantity'] ?? 0);
+                    $prevPh     = self::normalizeFloat($item['physical_quantity'] ?? max(0.0, $prevSys));
+                    $userEdited = $prevPh !== self::normalizeFloat(max(0.0, $prevSys));
+
+                    $rowCache     = $unitBalancesByProduct[$productId] ?? [];
+                    $remainingQty = self::normalizeFloat($rowCache[$unitId]['remaining_qty'] ?? 0);
 
                     $item['system_quantity'] = $remainingQty;
 
-                    $prevPh     = self::normalizeFloat($item['physical_quantity'] ?? $remainingQty);
-                    $userEdited = $prevPh !== (float) $item['system_quantity'];
-
                     if (! $userEdited) {
-                        $item['physical_quantity'] = $remainingQty;
+                        $item['physical_quantity'] = self::normalizeFloat(max(0.0, $remainingQty));
                     }
 
-                    $item['difference'] = self::normalizeFloat(($item['physical_quantity'] ?? 0) - $remainingQty);
-
-                    // حدّث الكاش للوحدة الحالية
-                    $cache = (array) ($item['rowInventoryCache'] ?? []);
-                    $cache[$unitId] = [
-                        'package_size'  => self::normalizeFloat($cache[$unitId]['package_size'] ?? ($item['package_size'] ?? 0)),
-                        'remaining_qty' => $remainingQty,
-                    ];
-                    $item['rowInventoryCache'] = $cache;
+                    $item['difference']        = self::normalizeFloat(($item['physical_quantity'] ?? 0) - $remainingQty);
+                    $item['rowInventoryCache'] = $rowCache;
 
                     return $item;
                 })->toArray();
@@ -230,8 +248,13 @@ class StockInventoryForm
                             ->schema([
                                 DatePicker::make('inventory_date')
                                     ->required()->default(now())
+                                    ->maxDate(now())
                                     ->label('Inventory Date')
-                                    ->disabled(fn (?\App\Models\StockInventory $record, string $operation) => $operation === 'edit' && (!(isSystemManager() || isSuperAdmin()) && $record?->finalized)),
+                                    ->disabledOn('edit')
+                                    ->live()
+                                    ->afterStateUpdated(function (callable $get, callable $set) use ($refreshLoadedPages) {
+                                        $refreshLoadedPages($get, $set);
+                                    }),
 
                                 Select::make('store_id')->label(__('lang.store'))
                                     ->default(getDefaultStore())
@@ -242,10 +265,8 @@ class StockInventoryForm
                                             ->withManagedStores()
                                             ->get(['name', 'id'])->pluck('name', 'id')
                                     )->required()
-                                    ->afterStateUpdated(function (callable $get, callable $set) use ($refreshPagesForStore) {
-                                        $storeId = (int) $get('store_id');
-                                        if (! $storeId) return;
-                                        $refreshPagesForStore($get, $set, $storeId);
+                                    ->afterStateUpdated(function (callable $get, callable $set) use ($refreshLoadedPages) {
+                                        $refreshLoadedPages($get, $set);
                                     }),
 
                                 Select::make('responsible_user_id')->searchable()->default(auth()->id())
@@ -406,10 +427,10 @@ class StockInventoryForm
                             ->label('Inventory Details')
                             // ✅ عندما يتغير محتوى الصفحة الحالية، خزّنه داخل details_pages[current_page]
                             ->afterStateUpdated(function ($state, callable $get, callable $set) {
-                                $page  = (int) ($get('../../current_page') ?? 1);
-                                $pages = (array) ($get('../../details_pages') ?? []);
+                                $page  = (int) ($get('current_page') ?? 1);
+                                $pages = (array) ($get('details_pages') ?? []);
                                 $pages[$page] = (array) $state;
-                                $set('../../details_pages', $pages);
+                                $set('details_pages', $pages);
                             })
                             ->table([
 
@@ -459,36 +480,32 @@ class StockInventoryForm
                                         $unitsList = $units->pluck('unit.name', 'unit_id')->toArray();
                                         $set('rowUnitsCache', $unitsList);
 
-                                        $storeId = (int) $get('../../store_id');
-                                        $cache = [];
-                                        foreach ($units as $u) {
-                                            $unitId      = $u->unit_id;
-                                            $packageSize = self::normalizeFloat($u->package_size ?? 0);
-
-                                            $service       = new MultiProductsInventoryService(null, $state, $unitId, $storeId);
-                                            $remainingQty  = self::normalizeFloat($service->getInventoryForProduct($state)[0]['remaining_qty'] ?? 0);
-
-                                            $cache[$unitId] = [
-                                                'package_size'  => $packageSize,
-                                                'remaining_qty' => $remainingQty,
-                                            ];
-                                        }
+                                        $storeId       = (int) $get('../../store_id');
+                                        $inventoryDate = $get('../../inventory_date') ?: now()->toDateString();
+                                        $cache         = $product
+                                            ? (app(InventoryBalanceService::class)->getUnitBalancesForProducts($storeId, collect([$product]), $inventoryDate)[$product->id] ?? [])
+                                            : [];
                                         $set('rowInventoryCache', $cache);
 
                                         $firstUnitId = array_key_first($unitsList);
                                         $set('unit_id', $firstUnitId);
 
-                                        $defaultPackage = self::normalizeFloat($cache[$firstUnitId]['package_size'] ?? 0);
-                                        $defaultRemain  = self::normalizeFloat($cache[$firstUnitId]['remaining_qty'] ?? 0);
+                                        $defaultPackage  = self::normalizeFloat($cache[$firstUnitId]['package_size'] ?? 0);
+                                        $defaultRemain   = self::normalizeFloat($cache[$firstUnitId]['remaining_qty'] ?? 0);
+                                        $defaultPhysical = self::normalizeFloat(max(0.0, $defaultRemain));
                                         $set('package_size', $defaultPackage);
                                         $set('system_quantity', $defaultRemain);
-                                        $set('physical_quantity', $defaultRemain);
-                                        $set('difference', 0.0);
+                                        $set('physical_quantity', $defaultPhysical);
+                                        $set('difference', self::normalizeFloat($defaultPhysical - $defaultRemain));
                                     })
                                     ->placeholder('Select a Product'),
 
                                 Select::make('unit_id')->label('Unit')
                                     ->options(function (callable $get) {
+                                        $cachedUnits = $get('rowUnitsCache');
+                                        if (is_array($cachedUnits) && ! empty($cachedUnits)) {
+                                            return $cachedUnits;
+                                        }
                                         $product = Product::find($get('product_id'));
                                         if (! $product) return [];
                                         return $product->supplyOutUnitPrices
@@ -504,9 +521,10 @@ class StockInventoryForm
                                           let data = ($get('rowInventoryCache') ?? {})[$state];
                                           if (!data) {
                                             // fallback نادر إذا ما كان موجود بالكاش
-                                            const productId = $get('product_id');
-                                            const storeId   = $get('../../store_id');
-                                            data = await $wire.getInventoryRowData(productId, $state, storeId);
+                                            const productId     = $get('product_id');
+                                            const storeId       = $get('../../store_id');
+                                            const inventoryDate = $get('../../inventory_date');
+                                            data = await $wire.getInventoryRowData(productId, $state, storeId, inventoryDate);
                                             const cache = $get('rowInventoryCache') ?? {};
                                             cache[$state] = data ?? { package_size: 0, remaining_qty: 0 };
                                             $set('rowInventoryCache', cache);
@@ -517,16 +535,16 @@ class StockInventoryForm
 
                                           const prevSys = Number($get('system_quantity'));
                                           const prevPh  = Number($get('physical_quantity'));
-                                          const userEdited = !Number.isNaN(prevPh) && prevPh !== prevSys;
+                                          const userEdited = !Number.isNaN(prevPh) && prevPh !== Math.max(0, prevSys);
 
                                           $set('package_size', pkg);
                                           $set('system_quantity', rem);
 
                                           if (!userEdited) {
-                                            $set('physical_quantity', rem);
+                                            $set('physical_quantity', Math.max(0, rem));
                                           }
 
-                                          const ph = Number($get('physical_quantity') ?? rem) || 0;
+                                          const ph = Number($get('physical_quantity') ?? Math.max(0, rem)) || 0;
                                           $set('difference', +(ph - rem).toFixed(4) || 0);
                                         })();
                                     JS)

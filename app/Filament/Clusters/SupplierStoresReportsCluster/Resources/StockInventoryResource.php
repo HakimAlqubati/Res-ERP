@@ -180,22 +180,19 @@ class StockInventoryResource extends Resource
             ->where('unit_id', $unitId)
             ->first();
 
-        $service = new MultiProductsInventoryService(
-            null,
-            $productId,
-            $unitId,
-            $get('../../store_id'),
-        );
-        // $inventoryFromCache = InventoryProductCacheService::getCachedInventoryForProduct($get('product_id'), $unitId, $get('../../store_id'));
-
-        // $packageSize = $inventoryFromCache['package_size'] ?? 0;
-        // $remaningQty = $inventoryFromCache['remaining_qty'] ?? 0;
         $packageSize = ((float) ($unitPrice->package_size ?? 0)) + 0.0;
-        $remaningQty = ((float) ($service->getInventoryForProduct($productId)[0]['remaining_qty'] ?? 0)) + 0.0;
+        $remaningQty = app(\App\Services\Inventory\InventoryBalanceService::class)->getRemainingForProductUnitAsOfDate(
+            (int) $get('../../store_id'),
+            (int) $productId,
+            (int) $unitId,
+            $get('../../inventory_date') ?: now()->toDateString(),
+            $packageSize > 0 ? $packageSize : null
+        );
+        $physicalQty = max(0.0, $remaningQty);
 
         $set('system_quantity', $remaningQty);
-        $set('physical_quantity', $remaningQty);
-        $difference = static::getDifference($remaningQty, $get('physical_quantity'));
+        $set('physical_quantity', $physicalQty);
+        $difference = static::getDifference($remaningQty, $physicalQty);
         $set('difference', $difference);
         $set('package_size', $packageSize);
         // Stop timing and calculate duration

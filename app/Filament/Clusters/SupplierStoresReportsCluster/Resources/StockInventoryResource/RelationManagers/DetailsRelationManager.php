@@ -26,6 +26,7 @@ use App\Models\StockIssueOrderDetail;
 use App\Models\StockSupplyOrder;
 use App\Models\StockSupplyOrderDetail;
 use App\Models\Store;
+use App\Services\Inventory\InventoryBalanceService;
 use App\Services\MultiProductsInventoryService;
 use Filament\Actions\Action;
 use Filament\Forms;
@@ -285,16 +286,14 @@ class DetailsRelationManager extends RelationManager
                     . "in unit '{$stockAdjustment->unit->name}' at store '{$stockAdjustment->store->name}', "
                     . "adjusted by " . auth()->user()?->name . " on " . now()->format('Y-m-d H:i');
 
-                $type = $detail['quantity'] > 0
-                    ? InventoryTransaction::MOVEMENT_IN
-                    : InventoryTransaction::MOVEMENT_OUT;
+                $adjustmentQty = (float) $detail['quantity'];
 
-                if ($type == 'in') {
+                if ($adjustmentQty > 0) {
 
                     InventoryTransaction::create([
                         'product_id' => $detail['product_id'],
                         'movement_type' => InventoryTransaction::MOVEMENT_IN,
-                        'quantity' => abs((float) $detail['quantity']),
+                        'quantity' => abs($adjustmentQty),
                         'unit_id' => $detail['unit_id'],
                         'movement_date' => now(),
                         'transaction_date' => now(),
@@ -305,12 +304,12 @@ class DetailsRelationManager extends RelationManager
                         'transactionable_id' => $stockAdjustment->id,
                         'transactionable_type' => StockAdjustmentDetail::class,
                     ]);
-                } else {
+                } elseif ($adjustmentQty < 0) {
                     $fifoService = new FifoMethodService($stockAdjustment);
                     $allocations = $fifoService->getAllocateFifo(
                         $detail['product_id'],
                         $detail['unit_id'],
-                        abs($detail['quantity']),
+                        abs($adjustmentQty),
                         $data['store_id']
                     );
 
@@ -547,11 +546,11 @@ class DetailsRelationManager extends RelationManager
                                             if (!$productId) {
                                                 return [];
                                             }
-                                            $product = Product::find($productId);
+                                            $product = Product::with('supplyOutUnitPrices.unit')->find($productId);
                                             if (!$product) {
                                                 return [];
                                             }
-                                            return $product->units()->pluck('units.name', 'units.id')->toArray();
+                                            return $product->supplyOutUnitPrices->pluck('unit.name', 'unit_id')->toArray();
                                         })
                                         ->disabled(fn($get) => $get('is_adjustmented'))
                                         ->live()
@@ -588,14 +587,15 @@ class DetailsRelationManager extends RelationManager
                                             // 3. Update package_size to new value
                                             $set('package_size', $newPackageSize);
 
-                                            // 4. Get system_quantity for new unit
-                                            $report = MultiProductsInventoryService::quickReport(
+                                            // 4. Get system_quantity for new unit based on inventory_date remaining_quantity
+                                            $inventoryDate = $this->ownerRecord?->inventory_date;
+                                            $systemQty = app(InventoryBalanceService::class)->getRemainingForProductUnitAsOfDate(
                                                 (int) $storeId,
                                                 (int) $productId,
-                                                (int) $state
+                                                (int) $state,
+                                                $inventoryDate ? (string) $inventoryDate : null,
+                                                (float) $newPackageSize
                                             );
-
-                                            $systemQty = $report[0][0]['remaining_qty'] ?? 0;
                                             $set('system_quantity', $systemQty);
 
                                             // 5. Recalculate difference with converted physical_quantity
