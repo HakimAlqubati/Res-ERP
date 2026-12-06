@@ -12,6 +12,54 @@ class CustomLogin extends BaseLogin
 {
     // protected string $view = 'filament.pages.auth.login';
 
+    private mixed $originalBrandLogo = null;
+
+    private mixed $originalDarkModeBrandLogo = null;
+
+    private bool $brandLogoOverridden = false;
+
+    public function boot(): void
+    {
+        $panel = filament()->getCurrentPanel();
+
+        if (! $panel) {
+            return;
+        }
+
+        $this->originalBrandLogo = $panel->getBrandLogo();
+        $this->originalDarkModeBrandLogo = $panel->getDarkModeBrandLogo();
+        $this->brandLogoOverridden = true;
+
+        $panel
+            ->brandLogo(
+                is_file(public_path('storage/logo/default.png'))
+                    ? $this->originalBrandLogo
+                    : asset('default.png')
+            )
+            ->darkModeBrandLogo(
+                is_file(public_path('storage/logo/default-wb.png'))
+                    ? $this->originalDarkModeBrandLogo
+                    : asset('default-wb.png')
+            );
+    }
+
+    public function dehydrate(): void
+    {
+        if (! $this->brandLogoOverridden) {
+            return;
+        }
+
+        $panel = filament()->getCurrentPanel();
+
+        if ($panel) {
+            $panel
+                ->brandLogo($this->originalBrandLogo)
+                ->darkModeBrandLogo($this->originalDarkModeBrandLogo);
+        }
+
+        $this->brandLogoOverridden = false;
+    }
+
     public function hasLogo(): bool
     {
         return true;
