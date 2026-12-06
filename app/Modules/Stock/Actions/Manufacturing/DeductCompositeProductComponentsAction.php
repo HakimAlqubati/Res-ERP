@@ -206,6 +206,26 @@ final class DeductCompositeProductComponentsAction
             foreach (array_chunk($outboundTransactions, 500) as $chunk) {
                 InventoryTransaction::insert($chunk);
             }
+
+            // إعادة حساب remaining_quantity للحركات اللاحقة إن كانت حركة التصنيع مؤرخة بتاريخ سابق
+            $balanceService = app(\App\Services\Inventory\InventoryBalanceService::class);
+            $recalcKeys = [];
+            foreach ($outboundTransactions as $tx) {
+                $key = $tx['product_id'] . '_' . $tx['store_id'];
+                $txDate = \Carbon\Carbon::parse($tx['movement_date'])->toDateTimeString();
+                if (! isset($recalcKeys[$key]) || $txDate < $recalcKeys[$key]['date']) {
+                    $recalcKeys[$key] = [
+                        'product_id' => (int) $tx['product_id'],
+                        'store_id'   => (int) $tx['store_id'],
+                        'date'       => $txDate,
+                    ];
+                }
+            }
+            foreach ($recalcKeys as $item) {
+                if ($balanceService->hasTransactionsAfter($item['product_id'], $item['store_id'], $item['date'])) {
+                    $balanceService->recalculateRemainingFromDate($item['product_id'], $item['store_id'], $item['date']);
+                }
+            }
         }
 
             DB::commit();
@@ -232,10 +252,20 @@ final class DeductCompositeProductComponentsAction
         \Illuminate\Support\Carbon $now
     ): void {
         $movementDate = $order->order_date ?? $now;
+        $movementDateStr = \Carbon\Carbon::parse($movementDate)->toDateTimeString();
         $storeId = (int) $order->store_id;
+        $componentProductId = (int) $component->product_id;
 
         $currentBaseBalance = app(\App\Services\Inventory\InventoryBalanceService::class)
-            ->getCurrentBaseBalance((int) $component->product_id, $storeId);
+            ->getCurrentBaseBalance($componentProductId, $storeId, $movementDateStr);
+
+        // خصم أي حركات OUT معلّقة لنفس الصنف والمخزن ضمن نفس دفعة التصنيع قبل الإدراج
+        foreach ($transactionsArray as $pendingTx) {
+            if ((int) $pendingTx['product_id'] === $componentProductId && (int) $pendingTx['store_id'] === $storeId) {
+                $pendingPkg = max((float) ($pendingTx['package_size'] ?? 1), 0.000001);
+                $currentBaseBalance -= (float) $pendingTx['quantity'] * $pendingPkg;
+            }
+        }
 
         foreach ($allocations as $alloc) {
             $pkgSize = max((float) ($alloc['target_unit_package_size'] ?? 1), 0.000001);

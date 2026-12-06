@@ -8,6 +8,7 @@ use App\Models\FinancialTransaction;
 use App\Models\InventoryTransaction;
 use App\Models\StockAdjustmentDetail;
 use App\Models\StockInventory;
+use App\Services\Inventory\InventoryBalanceService;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
@@ -107,11 +108,31 @@ class EditStockInventory extends EditRecord
                     }
                 }
 
+                // Collect affected (product_id, store_id, earliest movement_date) before batch forceDelete
+                $affectedBalances = InventoryTransaction::withTrashed()
+                    ->whereIn('transactionable_id', $adjDetailIds)
+                    ->where('transactionable_type', StockAdjustmentDetail::class)
+                    ->selectRaw('product_id, store_id, MIN(movement_date) as min_date')
+                    ->groupBy('product_id', 'store_id')
+                    ->get();
+
                 // 3. Batch force-delete InventoryTransactions linked to these adjustments
                 InventoryTransaction::withTrashed()
                     ->whereIn('transactionable_id', $adjDetailIds)
                     ->where('transactionable_type', StockAdjustmentDetail::class)
                     ->forceDelete();
+
+                // Recalculate remaining_quantity for affected products from earliest deleted movement_date
+                $balanceService = app(InventoryBalanceService::class);
+                foreach ($affectedBalances as $row) {
+                    if ($row->product_id && $row->store_id && $row->min_date) {
+                        $balanceService->recalculateRemainingFromDate(
+                            (int) $row->product_id,
+                            (int) $row->store_id,
+                            (string) $row->min_date
+                        );
+                    }
+                }
 
                 // 4. Batch force-delete the StockAdjustmentDetails
                 StockAdjustmentDetail::withTrashed()

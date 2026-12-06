@@ -9,6 +9,8 @@ use App\Models\StockSupplyOrder;
 use App\Modules\Stock\Actions\Manufacturing\DeductCompositeProductComponentsAction;
 use App\Modules\Stock\Jobs\SyncPriceOnNewStockEntryJob;
 use App\Modules\Stock\Jobs\SyncProductCurrentBatchPriceJob;
+use App\Services\Inventory\InventoryBalanceService;
+use Carbon\Carbon;
 use Spatie\Multitenancy\Contracts\IsTenant;
 use Throwable;
 
@@ -67,11 +69,24 @@ class InventoryTransactionObserver
 
     public function deleted(InventoryTransaction $inventoryTransaction)
     {
-        // $this->summaryUpdater->onTransactionDeleted($inventoryTransaction);
+        $this->recalculateRemainingBalance($inventoryTransaction);
     }
 
     public function restored(InventoryTransaction $inventoryTransaction)
     {
-        // $this->summaryUpdater->onTransactionRestored($inventoryTransaction);
+        $this->recalculateRemainingBalance($inventoryTransaction);
+    }
+
+    private function recalculateRemainingBalance(InventoryTransaction $transaction): void
+    {
+        if (! $transaction->product_id || ! $transaction->store_id || ! $transaction->movement_date) {
+            return;
+        }
+
+        app(InventoryBalanceService::class)->recalculateRemainingFromDate(
+            (int) $transaction->product_id,
+            (int) $transaction->store_id,
+            Carbon::parse($transaction->movement_date)->toDateTimeString()
+        );
     }
 }

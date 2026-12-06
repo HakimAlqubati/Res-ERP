@@ -33,38 +33,32 @@ trait InventoryBootEvents
                 ->orderBy('package_size', 'asc')
                 ->first();
 
-            if (! $currentUnitPrice || ! $baseUnitPrice) {
-                // Log::warning("Missing unit price mapping", [
-                //     'product_id' => $transaction->product_id,
-                //     'unit_id'    => $transaction->unit_id,
-                // ]);
-                return;
+            if ($currentUnitPrice && $baseUnitPrice) {
+                // 3. تعيين الوحدة الأساسية وحجمها
+                $transaction->base_unit_id           = $baseUnitPrice->unit_id;
+                $transaction->base_unit_package_size = $currentUnitPrice->package_size;
+
+                // 4. حساب الكمية المحوّلة إلى الوحدة الأساسية
+                $conversionRate = $currentUnitPrice->package_size / $baseUnitPrice->package_size;
+
+                $res                        = round($transaction->quantity * $conversionRate, 1);
+                $transaction->base_quantity = $res;
+
+                // 5. حساب السعر لكل وحدة أساس (بدقة 6 خانات)
+                if ($transaction->price && $currentUnitPrice->package_size > 0) {
+                    $transaction->price_per_base_unit = round(
+                        $transaction->price / $currentUnitPrice->package_size,
+                        6
+                    );
+                }
+
+                if (empty($transaction->package_size)) {
+                    $transaction->package_size = $currentUnitPrice->package_size;
+                }
             }
 
-            // 3. تعيين الوحدة الأساسية وحجمها
-            $transaction->base_unit_id           = $baseUnitPrice->unit_id;
-            $transaction->base_unit_package_size = $currentUnitPrice->package_size;
-
-            // 4. حساب الكمية المحوّلة إلى الوحدة الأساسية
-            $conversionRate = $currentUnitPrice->package_size / $baseUnitPrice->package_size;
-
-            $res                        = round($transaction->quantity * $conversionRate, 1);
-            $transaction->base_quantity = $res;
-
-
-             // 5. حساب السعر لكل وحدة أساس (بدقة 6 خانات)
-            if ($transaction->price && $currentUnitPrice->package_size > 0) {
-                $transaction->price_per_base_unit = round(
-                    $transaction->price / $currentUnitPrice->package_size,
-                    6
-                );
-            }
             if (is_null($transaction->waste_stock_percentage)) {
                 $transaction->waste_stock_percentage = 0;
-            }
-
-            if (empty($transaction->package_size) && $currentUnitPrice) {
-                $transaction->package_size = $currentUnitPrice->package_size;
             }
 
             // 6. حساب الرصيد المتبقي التراكمي (remaining_quantity) للصنف في المخزن بوحدة الحركة
@@ -74,6 +68,20 @@ trait InventoryBootEvents
             }
         });
         static::created(function ($transaction) {
+
+            // إعادة حساب remaining_quantity للحركات اللاحقة في حال كانت الحركة مؤرخة بتاريخ سابق (Backdated)
+            if ($transaction->store_id && $transaction->product_id && $transaction->movement_date) {
+                $balanceService = app(\App\Services\Inventory\InventoryBalanceService::class);
+                $movementTs = \Carbon\Carbon::parse($transaction->movement_date)->toDateTimeString();
+
+                if ($balanceService->hasTransactionsAfter((int) $transaction->product_id, (int) $transaction->store_id, $movementTs, (int) $transaction->id)) {
+                    $balanceService->recalculateRemainingFromDate(
+                        (int) $transaction->product_id,
+                        (int) $transaction->store_id,
+                        $movementTs
+                    );
+                }
+            }
 
             // 👇 إضافة الهدر المتوقع مباشرة بعد الإدخال
             $wastePercentage = $transaction->waste_stock_percentage ?? 0;
@@ -87,7 +95,7 @@ trait InventoryBootEvents
                         'movement_type'        => InventoryTransaction::MOVEMENT_OUT,
                         'quantity'             => $wasteQuantity,
                         'unit_id'              => $transaction->unit_id,
-                        'movement_date'        => $transaction->transaction_date ?? now(),
+                        'movement_date'        => $transaction->movement_date ?? $transaction->transaction_date ?? now(),
                         'package_size'         => $transaction->package_size,
                         'store_id'             => $transaction?->store_id,
                         'price'                => $transaction->price,
