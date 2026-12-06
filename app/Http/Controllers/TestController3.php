@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\Inventory\InventoryBalanceService;
 use App\Services\MultiProductsInventoryService;
 use App\Services\Products\Manufacturing\ProductManufacturingService;
 use App\Models\Branch;
@@ -109,8 +110,9 @@ class TestController3 extends Controller
     }
     public function printStock()
     {
-        $storeId = request('store_id') ?: getDefaultStore();
+        $storeId = (int) (request('store_id') ?: getDefaultStore());
         $categoryId = request('category_id');
+        $date = request('date') ?: now()->toDateString();
 
         $store = \App\Models\Store::find($storeId);
         $category = $categoryId ? \App\Models\Category::find($categoryId) : null;
@@ -119,10 +121,16 @@ class TestController3 extends Controller
             ->when($categoryId, function ($query) use ($categoryId) {
                 return $query->where('category_id', $categoryId);
             })
-            ->with(['unitPrices.unit', 'category']) // Load unit name & category
+            ->with(['supplyOutUnitPrices.unit', 'category']) // Load unit name & category
             ->get(['name', 'category_id', 'id', 'code']);
 
-        return view('filament.clusters.inventory-management-cluster.resources.stock-inventory-resource.pages.stock-print', compact('products', 'store', 'category', 'storeId'));
+        $unitBalances = app(InventoryBalanceService::class)
+            ->getUnitBalancesForProducts($storeId, $products, $date, 'supplyOutUnitPrices');
+
+        return view(
+            'filament.clusters.inventory-management-cluster.resources.stock-inventory-resource.pages.stock-print',
+            compact('products', 'store', 'category', 'storeId', 'date', 'unitBalances')
+        );
     }
     public function getEmployeesWithOddAttendances($startDate = null, $endDate = null, $branchId = null)
     {

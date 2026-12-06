@@ -85,6 +85,11 @@ class ListStockInventories extends ListRecords
 
                 ->label('Print Stocktake Template')
                 ->schema([
+                    DatePicker::make('date')
+                        ->label('Inventory Date')
+                        ->default(Carbon::now())
+                        ->maxDate(now())
+                        ->required(),
                     Select::make('store_id')
                         ->label(__('lang.store'))
                         ->default(getDefaultStore())
@@ -103,7 +108,7 @@ class ListStockInventories extends ListRecords
                 ])
                 ->action(function ($data) {
 
-                    return redirect('/printStock?category_id=' . ($data['category_id'] ?? '') . '&store_id=' . ($data['store_id'] ?? getDefaultStore()));
+                    return redirect('/printStock?category_id=' . ($data['category_id'] ?? '') . '&store_id=' . ($data['store_id'] ?? getDefaultStore()) . '&date=' . ($data['date'] ?? now()->toDateString()));
                 })
                 // ->openUrlInNewTab()
                 // ->url(fn() => url('/printStock'))

@@ -182,15 +182,12 @@
 
 <body>
     @php
-        $storeId = $storeId ?? (request('store_id') ?: getDefaultStore());
+        $storeId = (int) ($storeId ?? (request('store_id') ?: getDefaultStore()));
+        $date = $date ?? (request('date') ?: now()->toDateString());
         $store = $store ?? ($storeId ? \App\Models\Store::find($storeId) : null);
         $category = $category ?? (request('category_id') ? \App\Models\Category::find(request('category_id')) : null);
-        $inventoryService = new \App\Services\MultiProductsInventoryService(
-            null,
-            null,
-            'all',
-            $storeId
-        );
+        $unitBalances = $unitBalances ?? app(\App\Services\Inventory\InventoryBalanceService::class)
+            ->getUnitBalancesForProducts($storeId, $products, $date, 'supplyOutUnitPrices');
     @endphp
 
     <!-- Header Section -->
@@ -204,7 +201,7 @@
         <table class="meta-table">
             <tr>
                 <td class="left-col">
-                    <span class="meta-label">Stocktake Date:</span> {{ request('date') ?: date('d / m / Y') }}
+                    <span class="meta-label">Stocktake Date:</span> {{ \Carbon\Carbon::parse($date)->format('d / m / Y') }}
                 </td>
                 <td class="right-col">
                     <span class="meta-label">Zone / Storage Location:</span> {{ $store?->name ?? 'All Stores' }}{{ !empty($store?->location) ? ' (' . $store->location . ')' : '' }}
@@ -246,13 +243,13 @@
         <tbody>
             @foreach ($products as $product)
                 @php
-                    $productInventory = collect($inventoryService->getInventoryForProduct($product->id))->keyBy('unit_id');
+                    $productUnits = $product->supplyOutUnitPrices ?? collect();
+                    $productBalances = $unitBalances[$product->id] ?? [];
                 @endphp
-                @if (!empty($product->unitPrices) && $product->unitPrices->count() > 0)
-                    @foreach ($product->unitPrices as $unit)
+                @if ($productUnits->count() > 0)
+                    @foreach ($productUnits as $unit)
                         @php
-                            $sysQty = $productInventory[$unit->unit_id]['remaining_qty']
-                                ?? \App\Services\MultiProductsInventoryService::getRemainingQty($product->id, $unit->unit_id, $storeId);
+                            $sysQty = $productBalances[$unit->unit_id]['remaining_qty'] ?? 0;
                         @endphp
                         <tr>
                             <td class="text-left">{{ $product->code }}</td>
