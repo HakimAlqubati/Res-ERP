@@ -4,9 +4,12 @@ namespace App\Http\Controllers\Api\Inventory;
 
 use App\Http\Controllers\Controller;
 use App\Models\Product;
+use App\Models\UnitPrice;
+use App\Services\Inventory\InventoryBalanceService;
 use Illuminate\Http\Request;
 use App\Services\Inventory\Reports\InventoryReport;
 use App\Services\Inventory\Dto\InventoryFiltersDTO;
+use App\Services\Inventory\Dto\InventoryRowDTO;
 
 class InventoryApiController extends Controller
 {
@@ -40,16 +43,54 @@ class InventoryApiController extends Controller
             
             // $productIds = Product::select('id')->get()->pluck('id')->toArray();
             // dd($productIds);
+        $dateFrom = $r->filled('date_from') ? (string) $r->input('date_from') : null;
+        $dateTo = $r->filled('inventory_date')
+            ? (string) $r->input('inventory_date')
+            : ($r->filled('date_to') ? (string) $r->input('date_to') : null);
+
         $filters = new InventoryFiltersDTO(
             storeId: $storeId, // إجباري
             categoryId: $r->filled('category_id') ? (int) $r->integer('category_id') : null,
             productIds: !empty($productIds) ? $productIds : null,
+            dateFrom: $dateFrom,
+            dateTo: $dateTo,
             perPage: null,
             page: null
         );
         $result = $this->report->run($filters);
         // dd($result);
         $data = $result['data'] ?? [];
+
+        if ($r->filled('inventory_date') && ! empty($data)) {
+            $balanceService = app(InventoryBalanceService::class);
+            $rowProductIds = array_map(fn ($row) => (int) $row->productId, $data);
+            $baseBalances = $balanceService->getBaseBalancesAsOfDate($storeId, $rowProductIds, $dateTo);
+
+            $pkgSizes = UnitPrice::whereIn('product_id', array_unique($rowProductIds))
+                ->get(['product_id', 'unit_id', 'package_size'])
+                ->keyBy(fn ($up) => $up->product_id . '_' . $up->unit_id);
+
+            $data = array_map(function (InventoryRowDTO $row) use ($baseBalances, $pkgSizes, $balanceService) {
+                $baseBalance = $baseBalances[$row->productId] ?? 0.0;
+                $pkgSize = (float) ($pkgSizes[$row->productId . '_' . $row->unitId]->package_size ?? 1);
+                $remainingQty = $balanceService->convertBaseBalanceToUnit($baseBalance, $pkgSize);
+
+                return new InventoryRowDTO(
+                    productId: $row->productId,
+                    productCode: $row->productCode,
+                    productName: $row->productName,
+                    unitId: $row->unitId,
+                    unitName: $row->unitName,
+                    remainingQty: $remainingQty,
+                    remainingQtyBase: $baseBalance,
+                    price: $row->price,
+                    priceSource: $row->priceSource,
+                    storeId: $row->storeId,
+                    minimumQty: $row->minimumQty,
+                    belowMinimum: $row->minimumQty !== null && $remainingQty < $row->minimumQty,
+                );
+            }, $data);
+        }
 
         return response()->json([
             'product_id' => (int) $r->integer('product_id'),

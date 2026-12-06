@@ -2,7 +2,8 @@
 
 namespace App\Http\Requests\Inventory\StockInventory;
 
-use App\Services\MultiProductsInventoryService;
+use App\Models\UnitPrice;
+use App\Services\Inventory\InventoryBalanceService;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreStockInventoryRequest extends FormRequest
@@ -34,7 +35,7 @@ class StoreStockInventoryRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'inventory_date' => ['required', 'date'],
+            'inventory_date' => ['required', 'date', 'before_or_equal:today'],
             'store_id' => ['required', 'integer', 'exists:stores,id'],
             'responsible_user_id' => ['sometimes', 'integer', 'exists:users,id'],
             'finalized' => ['sometimes', 'boolean'],
@@ -60,8 +61,13 @@ class StoreStockInventoryRequest extends FormRequest
                 return;
             }
 
-            $storeId = $this->input('store_id');
+            $storeId = (int) $this->input('store_id');
+            $inventoryDate = $this->input('inventory_date') ?: now()->toDateString();
             $details = $this->input('details', []);
+
+            $balanceService = app(InventoryBalanceService::class);
+            $productIds = array_column($details, 'product_id');
+            $baseBalances = $balanceService->getBaseBalancesAsOfDate($storeId, $productIds, $inventoryDate);
 
             foreach ($details as $index => $detail) {
                 if (!isset($detail['product_id'], $detail['unit_id'], $detail['system_quantity'])) {
@@ -75,14 +81,18 @@ class StoreStockInventoryRequest extends FormRequest
                 $productName = $product?->name ?? "Product #{$detail['product_id']}";
                 $unitName = $unit?->name ?? "Unit #{$detail['unit_id']}";
 
-                // Get actual quantity from inventory summary
-       
+                // Get actual quantity from remaining_quantity in inventory_transactions as of inventory_date
+                $pkgSize = isset($detail['package_size'])
+                    ? (float) $detail['package_size']
+                    : (float) (UnitPrice::getPackageSize((int) $detail['product_id'], (int) $detail['unit_id']) ?? 0);
 
-                $reportData = MultiProductsInventoryService::quickReport($storeId, $detail['product_id'], $detail['unit_id'])[0];
-                $actualQuantity = collect($reportData)->firstWhere('unit_id', $detail['unit_id'])['remaining_qty'] ?? 0;
+                $actualQuantity = $balanceService->convertBaseBalanceToUnit(
+                    $baseBalances[(int) $detail['product_id']] ?? 0.0,
+                    $pkgSize
+                );
                 $systemQuantity = (float) $detail['system_quantity'];
-  // Validate system_quantity matches actual inventory
-                if ($systemQuantity != $actualQuantity) {
+                // Validate system_quantity matches actual inventory
+                if (abs($systemQuantity - $actualQuantity) > 0.0001) {
                     $validator->errors()->add(
                         "details.{$index}.system_quantity",
                         "Product '{$productName}' (Unit: {$unitName}): The system quantity ({$systemQuantity}) does not match the actual inventory quantity ({$actualQuantity})"
