@@ -2,6 +2,7 @@
 
 namespace App\Filament\Clusters\SupplierStoresReportsCluster\Resources;
 
+use App\Exports\StocktakeTemplate\StocktakeTemplateExport;
 use App\Filament\Clusters\InventoryManagementCluster;
 use App\Filament\Clusters\SupplierStoresReportsCluster\Resources\StockInventoryResource\Pages\CreateStockInventory;
 use App\Filament\Clusters\SupplierStoresReportsCluster\Resources\StockInventoryResource\Pages\EditStockInventory;
@@ -11,19 +12,39 @@ use App\Filament\Clusters\SupplierStoresReportsCluster\Resources\StockInventoryR
 use App\Filament\Clusters\SupplierStoresReportsCluster\Resources\StockInventoryResource\RelationManagers\DetailsRelationManager;
 use App\Filament\Clusters\SupplierStoresReportsCluster\Resources\StockInventoryResource\Schemas\StockInventoryForm;
 use App\Filament\Clusters\SupplierStoresReportsCluster\Resources\StockInventoryResource\Tables\StockInventoryTable;
+use App\Models\Category;
 use App\Models\Product;
 use App\Models\StockInventory;
+use App\Models\Store;
 use App\Models\UnitPrice;
 use App\Services\MultiProductsInventoryService;
+use App\Services\Stock\StockInventory\Exceptions\StocktakeExcelImportException;
+use App\Services\Stock\StockInventory\StocktakeExcelImportService;
+use Carbon\Carbon;
+use Closure;
+use Filament\Actions\Action;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Radio;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Toggle;
+use Filament\Forms\Components\ToggleButtons;
+use Filament\Notifications\Notification;
 use Filament\Pages\Enums\SubNavigationPosition;
 use Filament\Pages\Page;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Schema;
 use Filament\Support\Colors\Color;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
+use Maatwebsite\Excel\Facades\Excel;
+use Throwable;
 
 class StockInventoryResource extends Resource
 {
@@ -229,5 +250,196 @@ class StockInventoryResource extends Resource
         }
 
         return false;
+    }
+
+    /**
+     * Reusable Filament Action to export an official signed Excel stocktake template.
+     * Can be placed in ListStockInventories, CreateStockInventory, or any other page.
+     *
+     * @param  (Closure(): array{store_id?: int|null, inventory_date?: string|null, category_id?: int|null, unit_size_preference?: string|null})|null  $defaultsResolver
+     */
+    public static function exportExcelTemplateAction(?Closure $defaultsResolver = null): Action
+    {
+        $resolveDefault = static function (string $key, mixed $fallback) use ($defaultsResolver): mixed {
+            if ($defaultsResolver === null) {
+                return $fallback;
+            }
+
+            $defaults = $defaultsResolver();
+
+            return $defaults[$key] ?? $fallback;
+        };
+
+        return Action::make('export_stocktake_excel_template')
+            ->label('Export Excel Template')
+            ->icon('heroicon-o-arrow-down-tray')
+            ->color('info')
+            ->modalHeading('Export Stocktake Excel Template')
+            ->modalSubmitActionLabel('Download Excel')
+            ->schema([
+                Grid::make(2)->schema([
+                    DatePicker::make('inventory_date')
+                        ->label('Inventory Date')
+                        ->default(fn () => $resolveDefault('inventory_date', Carbon::now()->toDateString()))
+                        ->maxDate(now())
+                        ->required(),
+
+                    Select::make('store_id')
+                        ->label('Store')
+                        ->default(fn () => $resolveDefault('store_id', getDefaultStore()))
+                        ->options(fn () => Store::active()->withManagedStores()->pluck('name', 'id'))
+                        ->searchable()
+                        ->required(),
+
+                    Select::make('category_id')
+                        ->label('Category')
+                        ->default(fn () => $resolveDefault('category_id', null))
+                        ->options(fn () => Category::active()->notForPos()->pluck('name', 'id'))
+                        ->placeholder('All Categories')
+                        ->searchable(),
+
+                    ToggleButtons::make('unit_size_preference')
+                        ->label('Default Unit')
+                        ->options([
+                            'largest'  => 'Largest',
+                            'smallest' => 'Smallest',
+                        ])
+                        ->icons([
+                            'largest'  => 'heroicon-o-arrow-up-circle',
+                            'smallest' => 'heroicon-o-arrow-down-circle',
+                        ])
+                        ->default(fn () => $resolveDefault('unit_size_preference', 'smallest'))
+                        ->inline()
+                        ->required(),
+
+                    Toggle::make('blind_count')
+                        ->label('Blind Count (Hide System Qty)')
+                        ->helperText('When enabled, System Qty is excluded from the exported Excel sheet.')
+                        ->default(false)
+                        ->columnSpanFull(),
+                ]),
+            ])
+            ->action(function (array $data) {
+                $storeId        = (int) $data['store_id'];
+                $inventoryDate  = Carbon::parse($data['inventory_date'])->toDateString();
+                $categoryId     = ! empty($data['category_id']) ? (int) $data['category_id'] : null;
+                $unitPreference = (string) ($data['unit_size_preference'] ?? 'smallest');
+                $blindCount     = (bool) ($data['blind_count'] ?? false);
+
+                $filename = "stocktake_template_store_{$storeId}_{$inventoryDate}.xlsx";
+
+                return Excel::download(
+                    new StocktakeTemplateExport(
+                        storeId: $storeId,
+                        inventoryDate: $inventoryDate,
+                        categoryId: $categoryId,
+                        unitPreference: $unitPreference,
+                        blindCount: $blindCount,
+                    ),
+                    $filename
+                );
+            });
+    }
+
+    /**
+     * Reusable Filament Action to import an official system-exported stocktake Excel template.
+     *
+     * @param  Closure(): array{store_id: int, inventory_date: string}  $contextResolver
+     * @param  Closure(\App\Services\Stock\StockInventory\DTOs\StocktakeImportResult): void  $onImported
+     */
+    public static function importExcelTemplateAction(Closure $contextResolver, Closure $onImported): Action
+    {
+        return Action::make('import_stocktake_excel_template')
+            ->label('Import Excel')
+            ->icon('heroicon-o-arrow-up-tray')
+            ->color('primary')
+            ->modalHeading('Import Stocktake from Excel')
+            ->modalDescription('Upload an official Excel template exported from this system. The selected store must match the exported template.')
+            ->modalSubmitActionLabel('Import')
+            ->schema([
+                FileUpload::make('file')
+                    ->label('Stocktake Excel File (.xlsx)')
+                    ->storeFiles(false)
+                    ->rules(['extensions:xlsx'])
+                    ->required(),
+
+                Radio::make('empty_rows_policy')
+                    ->label('Empty Physical Qty Handling')
+                    ->options([
+                        StocktakeExcelImportService::EMPTY_POLICY_SKIP => 'Skip empty rows (recommended for partial counts)',
+                        StocktakeExcelImportService::EMPTY_POLICY_FAIL => 'Fail import if any Physical Qty cell is empty',
+                    ])
+                    ->default(StocktakeExcelImportService::EMPTY_POLICY_SKIP)
+                    ->required(),
+            ])
+            ->action(function (array $data) use ($contextResolver, $onImported): void {
+                $context       = $contextResolver();
+                $storeId       = (int) ($context['store_id'] ?? 0);
+                $inventoryDate = (string) ($context['inventory_date'] ?: now()->toDateString());
+                $emptyPolicy   = (string) ($data['empty_rows_policy'] ?? StocktakeExcelImportService::EMPTY_POLICY_SKIP);
+
+                try {
+                    $filePath = static::resolveUploadedExcelPath($data['file'] ?? null);
+
+                    $result = app(StocktakeExcelImportService::class)->import(
+                        filePath: $filePath,
+                        expectedStoreId: $storeId,
+                        inventoryDate: $inventoryDate,
+                        emptyRowsPolicy: $emptyPolicy,
+                    );
+
+                    $onImported($result);
+
+                    Notification::make()
+                        ->title('Stocktake Imported Successfully')
+                        ->body($result->summaryMessage())
+                        ->success()
+                        ->send();
+                } catch (StocktakeExcelImportException $e) {
+                    Notification::make()
+                        ->title('Excel Import Rejected')
+                        ->body($e->formattedErrors())
+                        ->danger()
+                        ->persistent()
+                        ->send();
+                } catch (Throwable $e) {
+                    Notification::make()
+                        ->title('Excel Import Failed')
+                        ->body($e->getMessage())
+                        ->danger()
+                        ->send();
+                }
+            });
+    }
+
+    /**
+     * Resolve a local readable path from a Filament FileUpload state value.
+     */
+    private static function resolveUploadedExcelPath(mixed $uploadedFile): string
+    {
+        if (is_array($uploadedFile)) {
+            $uploadedFile = array_values($uploadedFile)[0] ?? null;
+        }
+
+        if ($uploadedFile instanceof TemporaryUploadedFile || $uploadedFile instanceof UploadedFile) {
+            $realPath = $uploadedFile->getRealPath();
+            if ($realPath && is_file($realPath)) {
+                return $realPath;
+            }
+        }
+
+        if (is_string($uploadedFile) && $uploadedFile !== '') {
+            if (is_file($uploadedFile)) {
+                return $uploadedFile;
+            }
+
+            foreach (['local', 'public'] as $disk) {
+                if (Storage::disk($disk)->exists($uploadedFile)) {
+                    return Storage::disk($disk)->path($uploadedFile);
+                }
+            }
+        }
+
+        throw new StocktakeExcelImportException('Could not locate the uploaded Excel file.');
     }
 }

@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\Store;
 use App\Services\Inventory\InventoryBalanceService;
 use App\Services\Stock\StockInventory\InventoryProductCacheService;
+use App\Services\Stock\StockInventory\StockInventoryRowBuilder;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Hidden;
@@ -97,31 +98,19 @@ class StockInventoryForm
             $unitBalancesByProduct = app(InventoryBalanceService::class)
                 ->getUnitBalancesForProducts($storeId, $products, $inventoryDate);
 
-            $rows = $products->map(function ($product) use ($unitPreference, $unitBalancesByProduct) {
-                $unitPrices  = $product->supplyOutUnitPrices ?? collect();
-                // اختيار الوحدة حسب تفضيل المستخدم (الأصغر أو الأكبر)
-                $selectedUnit = $unitPreference === 'smallest'
-                    ? $unitPrices->sortBy('package_size')->first()
-                    : $unitPrices->sortByDesc('package_size')->first();
-                $firstUnitId = $selectedUnit?->unit_id;
+            $rowBuilder = app(StockInventoryRowBuilder::class);
 
-                $rowUnitsCache     = $unitPrices->pluck('unit.name', 'unit_id')->toArray();
-                $rowInventoryCache = $unitBalancesByProduct[$product->id] ?? [];
+            $rows = $products->map(function ($product) use ($unitPreference, $unitBalancesByProduct, $rowBuilder) {
+                $selectedUnit = $rowBuilder->resolvePreferredUnit(
+                    $product->supplyOutUnitPrices ?? collect(),
+                    $unitPreference
+                );
 
-                $defaultPackage  = self::normalizeFloat($rowInventoryCache[$firstUnitId]['package_size'] ?? 0);
-                $defaultRemain   = self::normalizeFloat($rowInventoryCache[$firstUnitId]['remaining_qty'] ?? 0);
-                $defaultPhysical = self::normalizeFloat(max(0.0, $defaultRemain));
-
-                return [
-                    'product_id'        => $product->id,
-                    'unit_id'           => $firstUnitId,
-                    'package_size'      => $defaultPackage,
-                    'system_quantity'   => $defaultRemain,
-                    'physical_quantity' => $defaultPhysical,
-                    'difference'        => self::normalizeFloat($defaultPhysical - $defaultRemain),
-                    'rowInventoryCache' => $rowInventoryCache,
-                    'rowUnitsCache'     => $rowUnitsCache,
-                ];
+                return $rowBuilder->buildRow(
+                    product: $product,
+                    unitId: $selectedUnit?->unit_id,
+                    unitBalancesByProduct: $unitBalancesByProduct,
+                );
             })->values()->all();
 
             // خزّن الصفحة وابنِ الحالة

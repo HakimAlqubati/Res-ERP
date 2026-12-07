@@ -81,6 +81,8 @@ class ListStockInventories extends ListRecords
                 ->label('New Stocktake')
                 ->visible(fn(): bool => StockInventoryResource::canCreate()),
 
+            StockInventoryResource::exportExcelTemplateAction(),
+
             Action::make('print')
 
                 ->label('Print Stocktake Template')

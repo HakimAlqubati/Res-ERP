@@ -6,6 +6,8 @@ use App\Filament\Clusters\SupplierStoresReportsCluster\Resources\StockInventoryR
 use App\Models\Product;
 use App\Models\UnitPrice;
 use App\Services\Inventory\InventoryBalanceService;
+use App\Services\Stock\StockInventory\DTOs\StocktakeImportResult;
+use App\Services\Stock\StockInventory\StockInventoryRowBuilder;
 use Filament\Actions;
 use Filament\Facades\Filament;
 use Filament\Resources\Pages\CreateRecord;
@@ -19,6 +21,52 @@ class CreateStockInventory extends CreateRecord
     protected static bool $canCreateAnother = false;
 
     protected array $extraDetails = [];
+
+    protected function getHeaderActions(): array
+    {
+        return [
+            StockInventoryResource::exportExcelTemplateAction(
+                defaultsResolver: fn (): array => [
+                    'store_id'             => $this->data['store_id'] ?? getDefaultStore(),
+                    'inventory_date'       => $this->data['inventory_date'] ?? now()->toDateString(),
+                    'category_id'          => $this->data['category_id'] ?? null,
+                    'unit_size_preference' => $this->data['unit_size_preference'] ?? 'smallest',
+                ]
+            ),
+            StockInventoryResource::importExcelTemplateAction(
+                contextResolver: fn (): array => [
+                    'store_id'       => (int) ($this->data['store_id'] ?? 0),
+                    'inventory_date' => (string) ($this->data['inventory_date'] ?? now()->toDateString()),
+                ],
+                onImported: fn (StocktakeImportResult $result) => $this->applyImportedRowsToForm($result),
+            ),
+        ];
+    }
+
+    /**
+     * Hydrate the paginated CreateStockInventory form state from imported Excel rows.
+     */
+    protected function applyImportedRowsToForm(StocktakeImportResult $result): void
+    {
+        $perPage    = min(30, max(1, (int) ($this->data['per_page'] ?? 20)));
+        $pages      = app(StockInventoryRowBuilder::class)->paginateRows($result->rows, $perPage);
+        $totalPages = count($pages);
+
+        $metaCategoryId = ($result->meta['category_id'] ?? '') !== ''
+            ? (int) $result->meta['category_id']
+            : null;
+
+        $this->form->fill(array_merge($this->data ?? [], [
+            'unit_size_preference' => $result->meta['unit_size_preference'] ?: ($this->data['unit_size_preference'] ?? 'smallest'),
+            'category_id'          => $metaCategoryId,
+            'product_ids_pool'     => $result->productIdsPool,
+            'details_pages'        => $pages,
+            'page_details'         => $pages[1] ?? [],
+            'current_page'         => 1,
+            'total_pages'          => $totalPages,
+            'page_selector'        => 1,
+        ]));
+    }
 
     public function getInventoryRowData($productId, $unitId, $storeId, $inventoryDate = null): array
     {
