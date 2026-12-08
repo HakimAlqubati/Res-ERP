@@ -107,9 +107,7 @@ class FaceRecognitionResource extends Resource
     }
     public static function getNavigationBadge(): ?string
     {
-        return FaceRecognition::where('base_url', url('/'))->count();
-        return
-            static::getModel()::where('base_url', url('/'))->count();;
+        return null;
     }
     public static function canViewAny(): bool
     {
@@ -147,8 +145,9 @@ class FaceRecognitionResource extends Resource
                 ]
             ]);
 
-            // 2. Delete from local Sushi cache (SQLite) to update UI
+            // 2. Delete from local Sushi cache (SQLite) and clear DynamoDB rows cache to update UI
             $record->delete();
+            \Illuminate\Support\Facades\Cache::forget(FaceRecognition::CACHE_KEY);
 
             Notification::make()
                 ->title('Deleted successfully')
