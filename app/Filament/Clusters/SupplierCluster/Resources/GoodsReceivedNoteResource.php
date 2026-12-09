@@ -466,6 +466,25 @@ class GoodsReceivedNoteResource extends Resource
                                     return true;
                                 })
                                 ->defaultItems(1),
+
+                            Placeholder::make('grn_total_amount')
+                                ->label(__('lang.total_amount'))
+                                ->columnSpanFull()
+                                ->content(function (callable $get): \Illuminate\Support\HtmlString {
+                                    $details = $get('grnDetails') ?? [];
+                                    $total = collect($details)->sum(function ($item): float {
+                                        $quantity = (float) ($item['quantity'] ?? 0);
+                                        $price = (float) ($item['price'] ?? 0);
+
+                                        return round($quantity * $price, 2);
+                                    });
+
+                                    return new \Illuminate\Support\HtmlString(
+                                        '<div class="text-lg font-bold text-primary-600 dark:text-primary-400">'
+                                        . e(formatMoneyWithCurrency(round($total, 2)))
+                                        . '</div>'
+                                    );
+                                }),
                         ]),
 
 
