@@ -173,9 +173,21 @@
                 </td>
             </tr>
             @foreach ($monthData['deductions_list'] as $item)
+            @php
+                $isEmployer = !empty($item['is_employer_contribution']);
+            @endphp
             <tr>
-                <td style="text-align: left; direction: ltr; padding-left: 1.5rem;">{{ __($item['deduction_name']) }}</td>
-                <td style="text-align: right; font-weight: bold;">{{ formatMoneyWithCurrency($item['deduction_amount']) }}</td>
+                <td style="text-align: left; direction: ltr; padding-left: 1.5rem; {{ $isEmployer ? 'background-color: #eff6ff !important; color: #1e40af !important;' : '' }}">
+                    {{ __($item['deduction_name']) }}
+                    @if ($isEmployer)
+                        <span style="display: inline-block; margin-left: 6px; padding: 1px 6px; font-size: 11px; font-weight: 600; border-radius: 4px; background-color: #dbeafe; color: #1e40af;">
+                            {{ __('Employer - Informational') }}
+                        </span>
+                    @endif
+                </td>
+                <td style="text-align: right; font-weight: bold; {{ $isEmployer ? 'background-color: #eff6ff !important; color: #1e40af !important;' : '' }}">
+                    {{ formatMoneyWithCurrency($item['deduction_amount']) }}
+                </td>
             </tr>
             @endforeach
             <!-- Month Footer Row -->
@@ -187,6 +199,16 @@
                     {{ formatMoneyWithCurrency($monthData['month_total']) }}
                 </td>
             </tr>
+            @if (($monthData['month_employer_total'] ?? 0) > 0)
+            <tr>
+                <td style="text-align: right; font-weight: bold; background-color: #eff6ff !important; color: #1e40af !important;">
+                    {{ __('Total Employer Contributions for :month', ['month' => $monthData['month_name']]) }}
+                </td>
+                <td style="text-align: right; font-weight: bold; background-color: #eff6ff !important; color: #1e40af !important;">
+                    {{ formatMoneyWithCurrency($monthData['month_employer_total']) }}
+                </td>
+            </tr>
+            @endif
             @endforeach
 
             <!-- Employee Footer Row -->
@@ -198,6 +220,16 @@
                     {{ formatMoneyWithCurrency($empData['total_deductions']) }}
                 </td>
             </tr>
+            @if (($empData['total_employer_contributions'] ?? 0) > 0)
+            <tr>
+                <td style="text-align: right; font-weight: bold; background-color: #dbeafe !important; color: #1e40af !important;">
+                    {{ __('Total Employer Contributions for Staff') }} ({{ $empData['employee_name'] }} - {{ $empData['branch_name'] ?? __('Unknown Branch') }})
+                </td>
+                <td style="text-align: right; font-weight: bold; background-color: #dbeafe !important; color: #1e40af !important;">
+                    {{ formatMoneyWithCurrency($empData['total_employer_contributions']) }}
+                </td>
+            </tr>
+            @endif
             @empty
             <tr>
                 <td colspan="2" style="text-align: center; padding: 2rem; color: #6b7280; font-weight: bold;">
@@ -215,6 +247,14 @@
                     {{ formatMoneyWithCurrency($reportData['grand_total']) }}
                 </td>
             </tr>
+            @if (($reportData['grand_employer_total'] ?? 0) > 0)
+            <tr>
+                <td style="text-align: right; font-weight: bold; background-color:#dbeafe; color:#1e40af;">{{ __('Grand Total Employer Contributions') }}</td>
+                <td style="text-align: right; font-weight: bold; background-color:#dbeafe; color:#1e40af;">
+                    {{ formatMoneyWithCurrency($reportData['grand_employer_total']) }}
+                </td>
+            </tr>
+            @endif
         </tfoot>
         @endif
     </table>
