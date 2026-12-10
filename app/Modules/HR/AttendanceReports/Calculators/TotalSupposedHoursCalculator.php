@@ -2,6 +2,7 @@
 
 namespace App\Modules\HR\AttendanceReports\Calculators;
 
+use App\Enums\HR\Attendance\AttendanceReportStatus;
 use App\Models\Employee;
 use App\Models\EmployeePeriodHistory;
 use App\Models\EmployeeServiceTermination;
@@ -61,19 +62,20 @@ class TotalSupposedHoursCalculator
         $termDate = $termination ? $termination->termination_date : null;
 
         $totalSecondsAllDays = 0;
-        $deductionSeconds = 0;
         $workedDaysCount = 0;
-        $deductionDaysCount = 0;
+        $dailyEntries = [];
 
         $date = $start->copy();
-        $dayCounter = 0;
 
         while ($date->lte($end)) {
             $currentDay = strtolower($date->format('D'));
             $dateString = $date->toDateString();
-            $dayCounter++; 
 
             if ($termDate && Carbon::parse($termDate)->lt($date)) {
+                $dailyEntries[] = [
+                    'day_status' => AttendanceReportStatus::Terminated->value,
+                    'daily_supposed_seconds' => 0,
+                ];
                 $date->addDay();
                 continue;
             }
@@ -83,6 +85,10 @@ class TotalSupposedHoursCalculator
             });
 
             if ($onLeave) {
+                $dailyEntries[] = [
+                    'day_status' => AttendanceReportStatus::Leave->value,
+                    'daily_supposed_seconds' => 0,
+                ];
                 $date->addDay();
                 continue;
             }
@@ -120,37 +126,86 @@ class TotalSupposedHoursCalculator
                 $workedDaysCount++;
             }
 
-            if ($dayCounter % 7 === 0) {
-                $deductionSeconds += $dailySeconds;
-                if ($dailySeconds > 0) {
-                    $deductionDaysCount++;
-                }
-            }
+            $dailyEntries[] = [
+                'day_status' => $dailySeconds > 0
+                    ? AttendanceReportStatus::Present->value
+                    : AttendanceReportStatus::NoPeriods->value,
+                'daily_supposed_seconds' => $dailySeconds,
+            ];
 
             $date->addDay();
         }
 
-        $earliestHistoryStart = $histories->min('start_date');
-        $employeeStartedFromBeginning = $earliestHistoryStart !== null 
-            && Carbon::parse($earliestHistoryStart)->lte($start);
-
-        $isFullMonth = $start->day === 1 
-            && $end->day === $end->daysInMonth 
-            && $start->month === $end->month 
-            && $start->year === $end->year 
-            && $employeeStartedFromBeginning;
+        $isFullMonth = $start->day === 1
+            && $end->day === $end->daysInMonth
+            && $start->month === $end->month
+            && $start->year === $end->year;
 
         $adjustedSeconds = $totalSecondsAllDays;
         $adjustedDays = $workedDaysCount;
-        
-        if ($isFullMonth && $dayCounter > 4 && $employee->has_auto_weekly_leave) {
-            $adjustedSeconds = max(0, $totalSecondsAllDays - $deductionSeconds);
-            $adjustedDays = max(0, $workedDaysCount - $deductionDaysCount);
+
+        if ($isFullMonth && $employee->has_auto_weekly_leave) {
+            $deduction = self::calculateAutoWeeklyLeaveDeduction(
+                $dailyEntries,
+                $employee->max_weekly_leave_days
+            );
+
+            $adjustedSeconds = max(0, $totalSecondsAllDays - $deduction['seconds']);
+            $adjustedDays = max(0, $workedDaysCount - $deduction['days']);
         }
 
         return [
             'adjusted_seconds' => $adjustedSeconds,
             'adjusted_days'    => $adjustedDays,
+        ];
+    }
+
+    /**
+     * Calculate auto weekly leave supposed-hours deduction across effective days.
+     *
+     * Excludes non-working days (no_periods, terminated), chunks the remaining
+     * effective days (scheduled + leave) into full 7-day weeks, and deducts the
+     * last scheduled day's supposed seconds per week up to the optional cap.
+     *
+     * @param iterable<array{day_status?: string, daily_supposed_seconds?: int}> $days
+     * @param int|null $maxLeaveDays
+     * @return array{seconds: int, days: int}
+     */
+    public static function calculateAutoWeeklyLeaveDeduction(iterable $days, ?int $maxLeaveDays = null): array
+    {
+        $excludedStatuses = [
+            AttendanceReportStatus::NoPeriods->value,
+            AttendanceReportStatus::Terminated->value,
+        ];
+
+        $effectiveDays = collect($days)
+            ->filter(fn ($day) => is_array($day)
+                && isset($day['day_status'])
+                && !in_array($day['day_status'], $excludedStatuses, true))
+            ->values();
+
+        $deductionSeconds = 0;
+        $deductionDays = 0;
+
+        foreach ($effectiveDays->chunk(7) as $week) {
+            if ($week->count() < 7) {
+                continue;
+            }
+
+            if ($maxLeaveDays !== null && $deductionDays >= $maxLeaveDays) {
+                break;
+            }
+
+            $lastScheduled = $week->last(fn ($day) => (int) ($day['daily_supposed_seconds'] ?? 0) > 0);
+            if ($lastScheduled !== null) {
+                $deductionSeconds += (int) $lastScheduled['daily_supposed_seconds'];
+                $deductionDays++;
+            }
+        }
+
+        return [
+            'seconds' => $deductionSeconds,
+            'days'    => $deductionDays,
         ];
     }
 

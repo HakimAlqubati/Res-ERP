@@ -3,6 +3,7 @@
 namespace App\Modules\HR\AttendanceReports\Services;
 
 use App\Models\Employee;
+use App\Modules\HR\AttendanceReports\Calculators\TotalSupposedHoursCalculator;
 use App\Modules\HR\AttendanceReports\Data\AttendanceDataFetcher;
 use App\Modules\HR\AttendanceReports\Processors\AttendanceDayProcessor;
 use App\Modules\HR\AttendanceReports\Processors\AttendanceStatisticsInjector;
@@ -132,26 +133,13 @@ class EmployeeAttendanceRangeService
             && $startDate->month === $endDate->month
             && $startDate->year === $endDate->year;
 
-        $earliestHistoryStart = $histories->min('start_date');
-        $employeeStartedFromBeginning = $earliestHistoryStart !== null
-            && Carbon::parse($earliestHistoryStart)->lte($startDate);
+        if ($isFullMonth && $employee->has_auto_weekly_leave) {
+            $deduction = TotalSupposedHoursCalculator::calculateAutoWeeklyLeaveDeduction(
+                $report,
+                $employee->max_weekly_leave_days
+            );
 
-        if (
-            $isFullMonth && $employeeStartedFromBeginning && $report->count() > 4
-            && $employee->has_auto_weekly_leave
-        ) {
-            $deductionSeconds = 0;
-            $chunks = $report->values()->chunk(7);
-
-            foreach ($chunks as $week) {
-                if ($week->count() < 7) continue;
-                $lastDay = $week->last();
-                if (isset($lastDay['daily_supposed_seconds'])) {
-                    $deductionSeconds += $lastDay['daily_supposed_seconds'];
-                }
-            }
-
-            $this->statsInjector->subtractTotalDurationSeconds($deductionSeconds);
+            $this->statsInjector->subtractTotalDurationSeconds($deduction['seconds']);
         }
 
         $this->statsInjector->inject($report, $employee);
