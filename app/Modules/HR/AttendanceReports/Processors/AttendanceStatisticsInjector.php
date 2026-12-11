@@ -25,6 +25,13 @@ class AttendanceStatisticsInjector
     public int $totalEarlyDepartureSeconds = 0;
     public int $totalLateMinutes = 0;
 
+    /** @var array<string, int> */
+    private array $dailyMissingSeconds = [];
+    /** @var array<string, int> */
+    private array $dailyEarlyDepartureSeconds = [];
+    /** @var array<string, int> */
+    private array $dailyLateMinutes = [];
+
     public function __construct()
     {
         $this->flexHoursEarlyDeparture  = (bool) setting('flix_hours_early_departure');
@@ -39,6 +46,9 @@ class AttendanceStatisticsInjector
         $this->totalMissingSeconds = 0;
         $this->totalEarlyDepartureSeconds = 0;
         $this->totalLateMinutes = 0;
+        $this->dailyMissingSeconds = [];
+        $this->dailyEarlyDepartureSeconds = [];
+        $this->dailyLateMinutes = [];
     }
 
     public function addTotalDurationSeconds(int $seconds): void
@@ -56,9 +66,12 @@ class AttendanceStatisticsInjector
         $this->totalActualSeconds += $seconds;
     }
 
-    public function accumulateLateArrival(int $delayMinutes): void
+    public function accumulateLateArrival(int $delayMinutes, ?string $dateStr = null): void
     {
         $this->totalLateMinutes += $delayMinutes;
+        if ($dateStr !== null) {
+            $this->dailyLateMinutes[$dateStr] = ($this->dailyLateMinutes[$dateStr] ?? 0) + $delayMinutes;
+        }
     }
 
     /**
@@ -71,7 +84,7 @@ class AttendanceStatisticsInjector
      * @param bool $discountException Determines if the employee explicitly skips late deductions.
      * @return void
      */
-    public function accumulatePeriodStats(array $lastCo, bool $discountException): void
+    public function accumulatePeriodStats(array $lastCo, bool $discountException, ?string $dateStr = null): void
     {
         if (!empty($lastCo['approved_overtime'])) {
             $val = $lastCo['approved_overtime'];
@@ -89,7 +102,11 @@ class AttendanceStatisticsInjector
         }
 
         if (isset($lastCo['missing_hours']['total_minutes'])) {
-            $this->totalMissingSeconds += (int)($lastCo['missing_hours']['total_minutes'] * 60);
+            $missingSecs = (int)($lastCo['missing_hours']['total_minutes'] * 60);
+            $this->totalMissingSeconds += $missingSecs;
+            if ($dateStr !== null) {
+                $this->dailyMissingSeconds[$dateStr] = ($this->dailyMissingSeconds[$dateStr] ?? 0) + $missingSecs;
+            }
         }
 
         if (!$discountException && isset($lastCo['early_departure_minutes'])) {
@@ -106,7 +123,11 @@ class AttendanceStatisticsInjector
                     }
                 }
                 if ($shouldDeduct) {
-                    $this->totalEarlyDepartureSeconds += $edMins * 60;
+                    $edSecs = $edMins * 60;
+                    $this->totalEarlyDepartureSeconds += $edSecs;
+                    if ($dateStr !== null) {
+                        $this->dailyEarlyDepartureSeconds[$dateStr] = ($this->dailyEarlyDepartureSeconds[$dateStr] ?? 0) + $edSecs;
+                    }
                 }
             }
         }
@@ -289,6 +310,23 @@ class AttendanceStatisticsInjector
                     ]
                 );
                 
+                $segMissingSeconds = 0;
+                $segEarlyDepartureSeconds = 0;
+                $segLateMinutes = 0;
+                foreach ($segmentReport->keys() as $segDate) {
+                    $segMissingSeconds += $this->dailyMissingSeconds[$segDate] ?? 0;
+                    $segEarlyDepartureSeconds += $this->dailyEarlyDepartureSeconds[$segDate] ?? 0;
+                    $segLateMinutes += $this->dailyLateMinutes[$segDate] ?? 0;
+                }
+
+                $segMissingHours = round($segMissingSeconds / 3600, 2);
+                $segEarlyDepartureHours = $employee->discount_exception_if_attendance_late
+                    ? 0.0
+                    : round($segEarlyDepartureSeconds / 3600, 2);
+                $segLateHours = $employee->discount_exception_if_attendance_late
+                    ? 0.0
+                    : round($segLateMinutes / 60, 1);
+
                 $breakdown[] = [
                     'branch_id'         => $segment['branch_id'],
                     'start_date'        => $segStartStr,
@@ -299,6 +337,7 @@ class AttendanceStatisticsInjector
                     'overtime_days' => $segCalc['result']['overtime_days'] ?? 0,
                     'total_deduction_days' => $segCalc['result']['total_deduction_days'] ?? 0,
                     'final_absent_penalty' => $segCalc['result']['final_absent_penalty'] ?? 0,
+                    'total_deduction_hours' => round($segMissingHours + $segEarlyDepartureHours + $segLateHours, 2),
                 ];
                 
                 $cumulativeAlreadyEarned += $segCalc['analysis']['earned_leave_days'] ?? 0;
