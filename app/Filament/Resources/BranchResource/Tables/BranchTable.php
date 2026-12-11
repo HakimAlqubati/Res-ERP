@@ -55,7 +55,7 @@ class BranchTable
 
                 TextColumn::make('user.name')->label(__('lang.branch_manager'))->toggleable(),
                 TextColumn::make('category_names')->label(__('stock.customized_manufacturing_categories'))->toggleable(isToggledHiddenByDefault: true),
-                TextColumn::make('user.email')->label('Email')->copyable()->toggleable(),
+                TextColumn::make('user.email')->label(__('lang.email'))->copyable()->toggleable(),
 
                 TextColumn::make('start_date')
                     ->label(__('lang.start_date'))
@@ -88,13 +88,13 @@ class BranchTable
 
                 ActionGroup::make([
                     Action::make('sync_transfers')
-                        ->label('Sync Financial Transfers')
+                        ->label(__('lang.sync_financial_transfers'))
                         ->icon('heroicon-o-arrow-path')
                         ->color('info')
                         ->visible(fn() => isHakimOrAdel())
                         ->requiresConfirmation()
-                        ->modalHeading('Sync Transfer Orders to Financial Transactions')
-                        ->modalDescription(fn($record) => "This will sync all transfer orders for branch: {$record->name}")
+                        ->modalHeading(__('lang.sync_transfer_orders_heading'))
+                        ->modalDescription(fn($record) => __('lang.sync_transfers_modal_description', ['branch' => $record->name]))
                         ->modalIcon('heroicon-o-banknotes')
                         ->action(function (Model $record) {
                             try {
@@ -105,7 +105,7 @@ class BranchTable
 
                                 if (!$result['success']) {
                                     Notification::make()
-                                        ->title('Sync Failed')
+                                        ->title(__('lang.sync_failed'))
                                         ->body($result['message'])
                                         ->danger()
                                         ->send();
@@ -114,22 +114,22 @@ class BranchTable
 
                                 // Build success message
                                 $message = "✅ {$result['message']}\n\n";
-                                $message .= "📊 Summary:\n";
-                                $message .= "• Total Orders: {$result['total_orders']}\n";
-                                $message .= "• Synced: {$result['synced']}\n";
-                                $message .= "• Skipped: {$result['skipped']}\n";
-                                $message .= "• Errors: {$result['errors']}";
+                                $message .= "📊 " . __('lang.sync_summary') . ":\n";
+                                $message .= "• " . __('lang.total_orders') . ": {$result['total_orders']}\n";
+                                $message .= "• " . __('lang.synced') . ": {$result['synced']}\n";
+                                $message .= "• " . __('lang.skipped') . ": {$result['skipped']}\n";
+                                $message .= "• " . __('lang.errors') . ": {$result['errors']}";
 
                                 if ($result['errors'] > 0) {
                                     Notification::make()
-                                        ->title('Sync Completed with Errors')
+                                        ->title(__('lang.sync_completed_with_errors'))
                                         ->body($message)
                                         ->warning()
                                         ->duration(10000)
                                         ->send();
                                 } else {
                                     Notification::make()
-                                        ->title('Sync Completed Successfully')
+                                        ->title(__('lang.sync_completed_successfully'))
                                         ->body($message)
                                         ->success()
                                         ->duration(8000)
@@ -137,25 +137,25 @@ class BranchTable
                                 }
                             } catch (Throwable $e) {
                                 Notification::make()
-                                    ->title('Error')
-                                    ->body('Failed to sync transfers: ' . $e->getMessage())
+                                    ->title(__('lang.error'))
+                                    ->body(__('lang.failed_to_sync_transfers', ['error' => $e->getMessage()]))
                                     ->danger()
                                     ->send();
                             }
                         }),
 
                     Action::make('addStore')
-                        ->label('Add Store')
+                        ->label(__('lang.add_store'))
                         ->icon('heroicon-o-plus-circle')
                         ->visible(fn(Model $record) => ! $record->store && $record->type != Branch::TYPE_HQ && BranchResource::canCreate())
                         ->schema([
                             TextInput::make('name')
-                                ->label('Store Name')
-                                ->default(fn(Model $record) => $record->name . ' Store')
+                                ->label(__('lang.store_name'))
+                                ->default(fn(Model $record) => $record->name . ' ' . __('lang.store'))
                                 ->required(),
 
                             Toggle::make('active')
-                                ->label('Active')
+                                ->label(__('lang.active'))
                                 ->default(true),
                         ])
                         ->action(function (Model $record, array $data) {
@@ -171,7 +171,7 @@ class BranchTable
                                 throw $th;
                             }
                         })
-                        ->modalHeading('Create and Link Store')
+                        ->modalHeading(__('lang.create_and_link_store'))
                         ->color('primary')
                     // ->button()
                     ,
@@ -183,7 +183,7 @@ class BranchTable
                         ->modalWidth('lg') // Adjust modal size
                         // ->button()
                         ->icon('heroicon-o-plus')
-                        ->label('Add area')->schema([
+                        ->label(__('lang.add_area'))->schema([
                             Repeater::make('branch_areas')
                                 ->minItems(1)
                                 ->maxItems(1)
@@ -191,8 +191,8 @@ class BranchTable
                                 ->disableItemDeletion(true)
 
                                 ->schema([
-                                    TextInput::make('name')->label('Area name')->required()->helperText('Type the name of area'),
-                                    Textarea::make('description')->label('Description')->helperText('More information about the area, like floor, location ...etc'),
+                                    TextInput::make('name')->label(__('lang.area_name'))->required()->helperText(__('lang.area_name_helper')),
+                                    Textarea::make('description')->label(__('lang.description'))->helperText(__('lang.area_description_helper')),
                                 ])
                                 ->afterStateUpdated(function ($state, $record) {
 
@@ -210,10 +210,10 @@ class BranchTable
                                 }),
                         ]),
                     Action::make('quick_edit')
-                        ->label(__('Quick Edit'))
+                        ->label(__('lang.quick_edit'))
                         ->icon('heroicon-o-pencil-square')
                         ->visible(fn () => BranchResource::canCreate())
-                        ->modalHeading(__('Quick Edit Branch'))
+                        ->modalHeading(__('lang.quick_edit_branch'))
                         ->modalWidth('lg')
                         ->schema(function ($record) {
                             return [
@@ -233,7 +233,7 @@ class BranchTable
                         ->action(function (Model $record, array $data) {
                             $record->update($data);
                             Notification::make()
-                                ->title(__('Updated successfully'))
+                                ->title(__('lang.updated_successfully'))
                                 ->success()
                                 ->send();
                         }),

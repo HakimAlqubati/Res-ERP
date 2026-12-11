@@ -24,7 +24,7 @@ class ManageBranches extends ListRecords
     public function getTabs(): array
     {
         return [
-            Branch::TYPE_BRANCH => Tab::make(__('Standard Branches'))
+            Branch::TYPE_BRANCH => Tab::make(__('lang.standard_branches'))
                 ->modifyQueryUsing(fn(Builder $query) => $query->normal())
                 ->icon('heroicon-o-building-storefront')
                 ->badge(Branch::normal()->forBranchManager('id')->count())
@@ -35,7 +35,7 @@ class ManageBranches extends ListRecords
             //     ->icon('heroicon-o-fire')
             //     ->badge(Branch::centralKitchens()->count())
             //     ->badgeColor('warning'),
-            Branch::TYPE_POPUP => Tab::make(__('Popup Branches'))
+            Branch::TYPE_POPUP => Tab::make(__('lang.popup_branches'))
                 ->modifyQueryUsing(fn(Builder $query) => $query->popups())
                 ->icon('heroicon-o-sparkles')
                 ->badge(Branch::popups()->forBranchManager('id')->count())

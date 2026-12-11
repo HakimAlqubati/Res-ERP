@@ -27,6 +27,16 @@ class AreasRelationManager extends RelationManager
 {
     protected static string $relationship = 'areas';
 
+    public static function getTitle(Model $ownerRecord, string $pageClass): string
+    {
+        return __('lang.areas');
+    }
+
+    public static function getModelLabel(): ?string
+    {
+        return __('lang.area');
+    }
+
     public static function getBadge(Model $ownerRecord, string $pageClass): ?string
     {
         // مثال: عدد الشفتات لهذا الموظف
@@ -37,19 +47,21 @@ class AreasRelationManager extends RelationManager
         return $schema
             ->components([
                 Wizard::make([
-                    Step::make('Basic data')
+                    Step::make(__('lang.basic_data'))
                         ->icon('heroicon-o-user-circle')
                         ->schema([
                             Fieldset::make()->columns(1)->schema([
                                 TextInput::make('name')
+                                    ->label(__('lang.name'))
                                     ->required()
                                     ->columnSpanFull()
                                     ->maxLength(255),
                                 Textarea::make('description')
+                                    ->label(__('lang.description'))
                                     ->columnSpanFull(),
                             ])
                         ]),
-                    Step::make('Images')
+                    Step::make(__('lang.images'))
                         ->icon('heroicon-o-user-circle')
                         ->schema([
                             Fieldset::make()->columns(1)->schema([
@@ -98,8 +110,8 @@ class AreasRelationManager extends RelationManager
         return $table->striped()
             ->recordTitleAttribute('name')
             ->columns([
-                TextColumn::make('name'),
-                TextColumn::make('description'),
+                TextColumn::make('name')->label(__('lang.name')),
+                TextColumn::make('description')->label(__('lang.description')),
                 // SpatieMediaLibraryImageColumn::make('')->label('Images')->size(50)
                 //     ->circular()->alignCenter(true)->getStateUsing(function () {
                 //         return null;
