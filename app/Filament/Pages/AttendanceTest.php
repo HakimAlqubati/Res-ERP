@@ -148,10 +148,8 @@ class AttendanceTest extends Page implements HasForms
 
             // إرسال رد الخدمة كإشعار
             if ($result->success) {
-                // إخفاء الحقول عند النجاح
-                $this->showTypeField = false;
-                $this->showPeriodField = false;
-                $this->periodOptions = [];
+                // إخفاء الحقول وإعادة ضبط القيم الديناميكية عند النجاح
+                $this->resetDynamicFields();
 
                 Notification::make()
                     ->title('Attendance Recorded Successfully')
@@ -195,5 +193,17 @@ class AttendanceTest extends Page implements HasForms
                 ->size('xl')
                 ->submit('submit'),
         ];
+    }
+
+    /**
+     * إعادة ضبط الحقول الديناميكية (النوع والوردية) بعد نجاح التسجيل
+     */
+    private function resetDynamicFields(): void
+    {
+        $this->showTypeField = false;
+        $this->showPeriodField = false;
+        $this->periodOptions = [];
+        $this->data['type'] = null;
+        $this->data['period_id'] = null;
     }
 }

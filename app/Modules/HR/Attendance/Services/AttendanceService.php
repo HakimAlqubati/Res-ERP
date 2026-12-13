@@ -113,8 +113,7 @@ class AttendanceService
             $this->handleRejection($employee, $requestTime, $e->getMessage(), $payload);
             return AttendanceResultDTO::shiftConflictDetected($e->getOptions());
         } catch (TypeRequiredException $e) {
-            $this->handleRejection($employee, $requestTime, $e->getMessage(), $payload);
-            return AttendanceResultDTO::failure($e->getMessage(), typeRequired: true);
+            return $this->handleTypeRequired($employee, $requestTime, $e, $payload);
         } catch (AttendanceException $e) {
             $this->handleRejection($employee, $requestTime, $e->getMessage(), $payload);
             return AttendanceResultDTO::failure($e->getMessage());
@@ -122,6 +121,22 @@ class AttendanceService
             $this->handleRejection($employee, $requestTime, $e->getMessage(), $payload);
             return AttendanceResultDTO::failure($e->getMessage());
         }
+    }
+
+    /**
+     * معالجة حالة طلب تحديد نوع العملية (دخول/خروج)
+     */
+    private function handleTypeRequired(
+        Employee $employee,
+        Carbon $requestTime,
+        TypeRequiredException $e,
+        array $payload
+    ): AttendanceResultDTO {
+        if ($e->shouldLogRejection()) {
+            $this->handleRejection($employee, $requestTime, $e->getMessage(), $payload);
+        }
+
+        return AttendanceResultDTO::failure($e->getMessage(), typeRequired: true);
     }
 
     /**

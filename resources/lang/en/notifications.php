@@ -34,6 +34,7 @@ return [
 
     // Cannot auto-checkin near shift end
     'cannot_auto_checkin_near_shift_end' => 'Cannot auto-checkin near shift end without prior records. Please manually select the operation type (checkin/checkout).',
+    'please_select_attendance_type' => 'Please select the attendance type (check-in or check-out).',
 
     // Duplicate timestamp
     'duplicate_timestamp_not_allowed' => 'Check-in already recorded. Please wait :seconds before trying again.',

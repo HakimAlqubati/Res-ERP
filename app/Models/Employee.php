@@ -201,6 +201,14 @@ class Employee extends Model implements Auditable
             ?? \App\Enums\HR\Payroll\SalaryAllocationRule::PROPORTIONAL;
     }
 
+    /**
+     * التحقق مما إذا كان الموظف يتطلب اختيار نوع الحضور (دخول/خروج) يدوياً في كل مرة.
+     */
+    public function requiresManualAttendanceType(): bool
+    {
+        return (bool) $this->allow_manual_attendance_type;
+    }
+
     // ─────────────────────────────────────────────────────────────
     // Constants
     // ─────────────────────────────────────────────────────────────

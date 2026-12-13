@@ -7,6 +7,7 @@ use App\Modules\HR\Attendance\Contracts\AttendanceRepositoryInterface;
 use App\Modules\HR\Attendance\Contracts\ShiftResolverInterface;
 use App\Modules\HR\Attendance\Services\Validator\Rules\DuplicateCheckInRule;
 use App\Modules\HR\Attendance\Services\Validator\Rules\DuplicateTimestampRule;
+use App\Modules\HR\Attendance\Services\Validator\Rules\ManualAttendanceTypeRule;
 use App\Modules\HR\Attendance\Services\Validator\Rules\MissingCheckInRule;
 use App\Modules\HR\Attendance\Services\Validator\Rules\NearShiftEndRule;
 use App\Modules\HR\Attendance\Services\Validator\Rules\OverlappingShiftsRule;
@@ -98,6 +99,9 @@ class AttendanceValidator
             // → والوقت الحالي ضمن نطاق شيفت أخرى نشطة
             // → يتطلب الاختيار: checkout من الأولى أو checkin للثانية
             new ShiftConflictRule($this->shiftResolver),
+
+            // القاعدة 5.5: إلزام اختيار النوع يدوياً (دخول/خروج) للموظفين المفعّل لديهم الخيار
+            new ManualAttendanceTypeRule($this->shiftResolver, $this->config),
 
             // القاعدة 6: غموض نوع العملية قرب نهاية الشيفت
             // → لا يوجد أي سجلات للموظف
