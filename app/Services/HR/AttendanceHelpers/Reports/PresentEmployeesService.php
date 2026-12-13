@@ -130,7 +130,8 @@ class PresentEmployeesService
      */
     public function getExpectedAbsentEmployees(
         Collection $activeShiftWindows,
-        array $filters = []
+        array $filters = [],
+        ?Carbon $datetime = null
     ): Collection {
         if ($activeShiftWindows->isEmpty()) {
             return collect();
@@ -161,7 +162,7 @@ class PresentEmployeesService
 
         // ── Employees assigned to an active shift but missing a check-in ────
         $query = EmployeePeriod::query()
-            ->with(['employee:id,name,branch_id,department_id', 'workPeriod:id,name,start_at,end_at'])
+            ->with(['employee:id,name,branch_id,department_id', 'workPeriod:id,name,start_at,end_at,day_and_night'])
             ->whereIn('period_id', $allPeriodIds)
             ->where(function ($q) use ($latestDate) {
                 $q->whereNull('start_date')->orWhere('start_date', '<=', $latestDate);
@@ -181,7 +182,7 @@ class PresentEmployeesService
         }
 
         // جلب النتائج، ثم فلترتها لضمان أن الوقت الحالي داخل أوقات الشفت الفعلية
-        $now = Carbon::now(); // أو نمرره كمعامل للدالة إذا أردت استخدام $datetime
+        $now = $datetime ?? Carbon::now();
 
         $results = $query->get()->filter(function ($ep) use ($now, $activeShiftWindows) {
             $window = $activeShiftWindows->firstWhere('period_id', $ep->period_id);
@@ -192,7 +193,7 @@ class PresentEmployeesService
             $shiftEndTime   = Carbon::parse("{$checkDate} {$ep->workPeriod->end_at}");
 
             // معالجة الشفتات الليلية
-            if ($ep->workPeriod->day_and_night) {
+            if ($ep->workPeriod->isOvernight()) {
                 $shiftEndTime->addDay();
             }
 
@@ -228,7 +229,7 @@ class PresentEmployeesService
 
         return new PresentReportDTO(
             present: $this->getPresentEmployees($now, $filters),
-            expectedAbsent: $this->getExpectedAbsentEmployees($windows, $filters),
+            expectedAbsent: $this->getExpectedAbsentEmployees($windows, $filters, $now),
             totalEmployees: $this->countTotalEmployees($filters),
             datetime: $now,
             hasBranchFilter: $hasBranchFilter,
@@ -315,36 +316,62 @@ class PresentEmployeesService
                 $allowedHoursAfter,
                 $windows
             ) {
-                // ── Check today's window first ──────────────────────────────
-                $startToday = Carbon::parse("{$today} {$period->start_at}")->subHours($allowedHoursBefore);
-                $endToday   = Carbon::parse("{$today} {$period->end_at}")->addHours($allowedHoursAfter);
+                $window = $this->resolvePeriodWindow(
+                    $period,
+                    $now,
+                    $today,
+                    $yesterday,
+                    $allowedHoursBefore,
+                    $allowedHoursAfter
+                );
 
-                if ($period->day_and_night) {
-                    $endToday->addDay();
-                }
-
-                if ($now->between($startToday, $endToday)) {
-                    $windows->push(['period_id' => $period->id, 'check_date' => $today]);
-                    return; // Today's window matches; no need to check yesterday
-                }
-
-                // ── For overnight shifts, also check yesterday's window ──────
-                // Example: shift 15:00 → 03:00 (next day).
-                // At 00:30 on 2026-03-17:
-                //   yesterdayStart = 2026-03-16 15:00 - buffer
-                //   yesterdayEnd   = 2026-03-16 03:00 + 1day + buffer = 2026-03-17 03:00+
-                //   → 00:30 is within window → check_date = 2026-03-16
-                if ($period->day_and_night) {
-                    $startYesterday = Carbon::parse("{$yesterday} {$period->start_at}")->subHours($allowedHoursBefore);
-                    $endYesterday   = Carbon::parse("{$yesterday} {$period->end_at}")->addHours($allowedHoursAfter)->addDay();
-
-                    if ($now->between($startYesterday, $endYesterday)) {
-                        $windows->push(['period_id' => $period->id, 'check_date' => $yesterday]);
-                    }
+                if ($window !== null) {
+                    $windows->push($window);
                 }
             });
 
         return $windows;
+    }
+
+    /**
+     * Resolve the active window (period_id + check_date) for a single work period,
+     * or null if $now falls outside its extended shift window.
+     *
+     * @return array{period_id: int, check_date: string}|null
+     */
+    protected function resolvePeriodWindow(
+        WorkPeriod $period,
+        Carbon $now,
+        string $today,
+        string $yesterday,
+        int $allowedHoursBefore,
+        int $allowedHoursAfter
+    ): ?array {
+        $isOvernight = $period->isOvernight();
+
+        // ── Check today's window first ──────────────────────────────
+        $startToday = Carbon::parse("{$today} {$period->start_at}")->subHours($allowedHoursBefore);
+        $endToday   = Carbon::parse("{$today} {$period->end_at}")->addHours($allowedHoursAfter);
+
+        if ($isOvernight) {
+            $endToday->addDay();
+        }
+
+        if ($now->between($startToday, $endToday)) {
+            return ['period_id' => $period->id, 'check_date' => $today];
+        }
+
+        // ── For overnight shifts, also check yesterday's window ──────
+        if ($isOvernight) {
+            $startYesterday = Carbon::parse("{$yesterday} {$period->start_at}")->subHours($allowedHoursBefore);
+            $endYesterday   = Carbon::parse("{$yesterday} {$period->end_at}")->addHours($allowedHoursAfter)->addDay();
+
+            if ($now->between($startYesterday, $endYesterday)) {
+                return ['period_id' => $period->id, 'check_date' => $yesterday];
+            }
+        }
+
+        return null;
     }
 
     /**

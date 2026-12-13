@@ -165,9 +165,27 @@ class WorkPeriod extends Model implements Auditable
         return $this->hasMany(EmployeePeriod::class, 'period_id');
     }
 
+    /**
+     * Determine whether this work period crosses midnight (overnight shift).
+     * Checks both the stored `day_and_night` flag and the actual start/end times
+     * so periods with `end_at < start_at` are still treated as overnight even if
+     * `day_and_night` was saved as 0.
+     */
+    public function isOvernight(): bool
+    {
+        if ((bool) $this->day_and_night) {
+            return true;
+        }
+
+        return self::calculateDayAndNight($this->start_at, $this->end_at);
+    }
+
     public static function calculateDayAndNight($startAt, $endAt): bool
     {
-        // Logic to set default based on time fields
-        return $startAt > $endAt;
+        if (empty($startAt) || empty($endAt)) {
+            return false;
+        }
+
+        return Carbon::parse($endAt)->lt(Carbon::parse($startAt));
     }
 }
