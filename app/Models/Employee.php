@@ -78,6 +78,7 @@ class Employee extends Model implements Auditable
         'salary_allocation_rule',
         'can_add_branch_order',
         'allow_attendance_from_any_branch',
+        'allow_manual_attendance_type',
         'created_by',
         'updated_by',
         'payment_method_id',
@@ -146,6 +147,7 @@ class Employee extends Model implements Auditable
         'birthday',
         'can_add_branch_order',
         'allow_attendance_from_any_branch',
+        'allow_manual_attendance_type',
         'dynamic_field_values',
         'emergency_number',
     ];
@@ -158,6 +160,7 @@ class Employee extends Model implements Auditable
         'has_auto_weekly_leave'            => 'boolean',
         'can_add_branch_order'             => 'boolean',
         'allow_attendance_from_any_branch' => 'boolean',
+        'allow_manual_attendance_type'     => 'boolean',
         'max_weekly_leave_days'            => 'integer',
         'no_shift_is_present'              => 'boolean',
         'salary_allocation_rule'           => \App\Enums\HR\Payroll\SalaryAllocationRule::class,

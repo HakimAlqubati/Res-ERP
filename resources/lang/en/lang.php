@@ -1184,6 +1184,8 @@ return [
     'stock_position_batch_report_desc' => 'Store Position Batch Report Description',
     'current_page_total' => 'Current Page Total',
     'allow_attendance_from_any_branch' => 'Allow Attendance From Any Branch',
+    'allow_manual_attendance_type' => 'Manual Check-In/Out Selection',
+    'allow_manual_attendance_type_helper' => 'Allows the employee to choose check-in or check-out each time',
     'advance_already_exists_in_month' => 'Employee already has an advance request in :month.',
     'advance_has_outstanding_installments' => 'Employee still has outstanding (unpaid) installments from a previous advance.',
     'code_old_system' => 'Old System Code',
