@@ -44,7 +44,7 @@ class DetermineCheckTypeAction
         // إذا كان خروج، نبحث عن سجل الدخول
         if ($type->isCheckOut()) {
             $lastCheckIn = $this->findOpenCheckIn($context);
-            $context->setLastCheckIn($lastCheckIn);
+            $this->attachFoundCheckIn($context, $lastCheckIn);
         }
 
         return $context;
@@ -60,7 +60,7 @@ class DetermineCheckTypeAction
         if ($lastCheckIn) {
             // يوجد سجل دخول مفتوح → هذا خروج
             $context->setCheckType(CheckType::CHECKOUT);
-            $context->setLastCheckIn($lastCheckIn);
+            $this->attachFoundCheckIn($context, $lastCheckIn);
         } else {
             // لا يوجد سجل دخول مفتوح → هذا دخول
             $context->setCheckType(CheckType::CHECKIN);
@@ -70,9 +70,22 @@ class DetermineCheckTypeAction
     }
 
     /**
+     * ربط سجل الدخول المفتوح بالسياق مع الحفاظ على تاريخ اليوم الصحيح لحالة بدون وردية
+     */
+    private function attachFoundCheckIn(AttendanceContextDTO $context, ?\App\Models\Attendance $lastCheckIn): void
+    {
+        if (!$context->workPeriod && $lastCheckIn) {
+            $context->attachOpenNoShiftCheckIn($lastCheckIn);
+            return;
+        }
+
+        $context->setLastCheckIn($lastCheckIn);
+    }
+
+    /**
      * البحث عن سجل دخول مفتوح حسب حالة الشيفت
      * 
-     * إذا كان الموظف بدون شيفت → يبحث بدون period_id
+     * إذا كان الموظف بدون شيفت → يبحث في اليوم الحالي (أو السابق عند طلب خروج صريح)
      * إذا كان لديه شيفت     → يبحث بالشيفت والتاريخ
      */
     private function findOpenCheckIn(AttendanceContextDTO $context): ?\App\Models\Attendance
@@ -81,6 +94,13 @@ class DetermineCheckTypeAction
 
         // موظف بدون شيفت: نبحث عن check-in مفتوح حيث period_id = null
         if (!$context->workPeriod) {
+            if ($context->getRequestedCheckType()?->isCheckOut()) {
+                return $this->repository->findRecentOpenNoShiftCheckIn(
+                    $context->employee->id,
+                    $context->requestTime
+                );
+            }
+
             return $this->repository->findOpenNoShiftCheckIn($context->employee->id, $date);
         }
 

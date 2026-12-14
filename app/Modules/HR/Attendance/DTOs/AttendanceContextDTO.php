@@ -127,6 +127,21 @@ class AttendanceContextDTO
     }
 
     /**
+     * ربط السياق بسجل دخول مفتوح بدون وردية (No Shift) لتسجيل الانصراف عليه
+     */
+    public function attachOpenNoShiftCheckIn(Attendance $checkIn): self
+    {
+        $this->workPeriod = null;
+        $this->shiftInfo = null;
+        $this->shiftDate = $checkIn->check_date;
+        $this->shiftDayName = $checkIn->day;
+        $this->lastCheckIn = $checkIn;
+        $this->checkType = CheckType::CHECKOUT;
+
+        return $this;
+    }
+
+    /**
      * التحقق من أن العملية هي تسجيل دخول
      */
     public function isCheckIn(): bool

@@ -43,50 +43,12 @@ class AttendanceHandler
      */
     public function handle(AttendanceContextDTO $context): AttendanceResultDTO
     {
-        // 1. تحديد الوردية
-        // 1. تحديد الوردية
+        // 1. تحديد الوردية (مع دعم إغلاق سجل الدخول المفتوح بدون وردية من اليوم السابق)
         $periodId = $context->payload['period_id'] ?? null;
-
-        $shiftInfo = $this->shiftResolver->resolve(
-            $context->employee,
-            $context->requestTime,
-            $this->repository,
-            $periodId
-        );
-
-        // إذا تم تحديد فترة ولم يتم العثور عليها (غير مطابقة)
-        if ($periodId && !$shiftInfo) {
-            throw new \App\Modules\HR\Attendance\Exceptions\ShiftMismatchException();
-        }
-
-        if (!$shiftInfo) {
-            $hasShiftToday = $this->shiftResolver->hasShiftOnDate($context->employee, clone $context->requestTime);
-
-            if ($hasShiftToday || !$this->config->isNoShiftAttendanceAllowed()) {
-                throw new NoShiftFoundException();
-            }
-            // الإعداد مفعّل والموظف بدون ورديات اليوم: نكمل بدون شيفت (period_id = null)
-        } else {
-            $context->setShiftInfo($shiftInfo);
-        }
+        $this->resolveShiftOrNoShiftFallback($context, $periodId);
 
         // 2. تحديد نوع العملية (دخول/خروج)
-        // ملاحظة: عند وجود شيفت وnوع صريح يُعالج هنا مباشرة؛
-        // أما حالة بدون شيفت تمر عبر DetermineCheckTypeAction لأنه يعرف كيف يبحث بدون period_id
-        if ($context->getRequestedCheckType() && $context->workPeriod) {
-            $context->setCheckType($context->getRequestedCheckType());
-
-            if ($context->isCheckOut()) {
-                $lastCheckIn = $this->repository->findOpenCheckIn(
-                    $context->employee->id,
-                    $context->workPeriod->id,
-                    $context->shiftDate
-                );
-                $context->setLastCheckIn($lastCheckIn);
-            }
-        } else {
-            $context = $this->determineCheckType->execute($context);
-        }
+        $context = $this->resolveCheckType($context, $periodId);
 
         // Check-out with no open check-in
         if ($context->isCheckOut() && !$context->lastCheckIn) {
@@ -121,6 +83,154 @@ class AttendanceHandler
             message: $this->getSuccessMessage($context->checkType),
             record: $record->fresh()
         );
+    }
+
+    /**
+     * تحديد الوردية أو الرجوع لسجل دخول مفتوح بدون وردية عند عدم وجود وردية مطابقة
+     */
+    private function resolveShiftOrNoShiftFallback(AttendanceContextDTO $context, ?int $periodId): void
+    {
+        $shiftInfo = $this->shiftResolver->resolve(
+            $context->employee,
+            $context->requestTime,
+            $this->repository,
+            $periodId
+        );
+
+        // إذا تم تحديد فترة ولم يتم العثور عليها (غير مطابقة)
+        if ($periodId && !$shiftInfo) {
+            throw new \App\Modules\HR\Attendance\Exceptions\ShiftMismatchException();
+        }
+
+        if (!$shiftInfo) {
+            $this->handleMissingShift($context);
+            return;
+        }
+
+        $context->setShiftInfo($shiftInfo);
+
+        if ($periodId === null) {
+            $this->fallbackToSameDayOpenNoShiftIfNextDayShift($context);
+        }
+    }
+
+    /**
+     * معالجة حالة عدم مطابقة أي وردية (إغلاق دخول No Shift مفتوح أو السماح بدون وردية)
+     */
+    private function handleMissingShift(AttendanceContextDTO $context): void
+    {
+        $hasShiftToday = $this->shiftResolver->hasShiftOnDate($context->employee, clone $context->requestTime);
+
+        if ($hasShiftToday || !$this->config->isNoShiftAttendanceAllowed()) {
+            if ($this->tryAttachRecentOpenNoShiftCheckIn($context)) {
+                return;
+            }
+
+            throw new NoShiftFoundException();
+        }
+        // الإعداد مفعّل والموظف بدون ورديات اليوم: نكمل بدون شيفت (period_id = null)
+    }
+
+    /**
+     * تحديد نوع العملية (دخول/خروج) وربط سجل الدخول المفتوح
+     */
+    private function resolveCheckType(AttendanceContextDTO $context, ?int $periodId): AttendanceContextDTO
+    {
+        if ($context->checkType !== null) {
+            return $context;
+        }
+
+        if ($context->getRequestedCheckType() && $context->workPeriod) {
+            $context->setCheckType($context->getRequestedCheckType());
+
+            if ($context->isCheckOut()) {
+                $this->attachCheckInForExplicitCheckout($context, $periodId);
+            }
+
+            return $context;
+        }
+
+        return $this->determineCheckType->execute($context);
+    }
+
+    /**
+     * البحث عن سجل الدخول المفتوح عند طلب انصراف صريح (الوردية الحالية ثم Fallback لـ No Shift)
+     */
+    private function attachCheckInForExplicitCheckout(AttendanceContextDTO $context, ?int $periodId): void
+    {
+        $lastCheckIn = $this->repository->findOpenCheckIn(
+            $context->employee->id,
+            $context->workPeriod->id,
+            $context->shiftDate
+        );
+
+        if ($lastCheckIn) {
+            $context->setLastCheckIn($lastCheckIn);
+            return;
+        }
+
+        if ($periodId === null) {
+            $this->tryAttachRecentOpenNoShiftCheckIn($context);
+        }
+    }
+
+    /**
+     * محاولة ربط السياق بسجل دخول مفتوح بدون وردية (اليوم أو اليوم السابق) لإغلاقه
+     */
+    private function tryAttachRecentOpenNoShiftCheckIn(AttendanceContextDTO $context): bool
+    {
+        if ($context->getRequestedCheckType() === CheckType::CHECKIN) {
+            return false;
+        }
+
+        $openNoShiftCheckIn = $this->repository->findRecentOpenNoShiftCheckIn(
+            $context->employee->id,
+            $context->requestTime
+        );
+
+        if (!$openNoShiftCheckIn) {
+            return false;
+        }
+
+        $context->attachOpenNoShiftCheckIn($openNoShiftCheckIn);
+
+        return true;
+    }
+
+    /**
+     * إذا التقط ShiftResolver شيفت اليوم التالي (عبر ساعات السماحية قبل البداية)
+     * وكان لدى الموظف دخول No Shift مفتوح في نفس يوم الطلب، نغلق دخول اليوم الحالي أولاً
+     */
+    private function fallbackToSameDayOpenNoShiftIfNextDayShift(AttendanceContextDTO $context): void
+    {
+        if ($context->getRequestedCheckType() === CheckType::CHECKIN) {
+            return;
+        }
+
+        $requestDate = $context->requestTime->toDateString();
+
+        if (!$context->shiftDate || $context->shiftDate <= $requestDate) {
+            return;
+        }
+
+        $hasOpenShiftCheckIn = $this->repository->findOpenCheckIn(
+            $context->employee->id,
+            $context->workPeriod->id,
+            $context->shiftDate
+        );
+
+        if ($hasOpenShiftCheckIn) {
+            return;
+        }
+
+        $sameDayOpenNoShift = $this->repository->findOpenNoShiftCheckIn(
+            $context->employee->id,
+            $requestDate
+        );
+
+        if ($sameDayOpenNoShift) {
+            $context->attachOpenNoShiftCheckIn($sameDayOpenNoShift);
+        }
     }
 
 

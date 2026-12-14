@@ -82,6 +82,26 @@ class AttendanceRepository implements AttendanceRepositoryInterface
     }
 
     /**
+     * البحث عن سجل دخول مفتوح بدون وردية في تاريخ الطلب أو اليوم السابق له
+     */
+    public function findRecentOpenNoShiftCheckIn(int $employeeId, Carbon $requestTime): ?Attendance
+    {
+        $today = $requestTime->toDateString();
+        $yesterday = $requestTime->copy()->subDay()->toDateString();
+
+        return Attendance::query()
+            ->where('employee_id', $employeeId)
+            ->whereNull('period_id')
+            ->whereIn('check_date', [$today, $yesterday])
+            ->where('check_type', CheckType::CHECKIN->value)
+            ->where('accepted', 1)
+            ->whereDoesntHave('checkout')
+            ->orderByDesc('check_date')
+            ->latest('id')
+            ->first();
+    }
+
+    /**
      * جلب سجلات الحضور اليومية للموظف
      */
     public function getDailyRecords(int $employeeId, string $date): Collection
