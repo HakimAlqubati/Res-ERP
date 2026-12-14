@@ -130,6 +130,7 @@ class EmployeeAdvanceInstallment extends Model
     public function scopeOverdue($query)
     {
         return $query->where('is_paid', false)
+            ->where('status', self::STATUS_SCHEDULED)
             ->where('due_date', '<', now()->toDateString());
     }
 
@@ -259,11 +260,23 @@ class EmployeeAdvanceInstallment extends Model
     }
 
     /**
+     * التحقق من عدم وجود راتب وإلغاء القسط ثم إعادة احتساب الأقساط المتبقية للسلفة
+     */
+    public function cancelAndRecalculate(?string $reason = null, ?int $cancelledById = null): self
+    {
+        return app(\App\Services\HR\Applications\AdvanceRequest\AdvanceInstallmentCancellationService::class)
+            ->cancel($this, $reason, $cancelledById);
+    }
+
+    /**
      * هل القسط متأخر؟
      */
     public function isOverdue(): bool
     {
-        return !$this->is_paid && $this->due_date && $this->due_date->lt(now()->startOfDay());
+        return !$this->is_paid
+            && $this->status === self::STATUS_SCHEDULED
+            && $this->due_date
+            && $this->due_date->lt(now()->startOfDay());
     }
 
     /**

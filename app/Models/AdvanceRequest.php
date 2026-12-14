@@ -141,9 +141,10 @@ class AdvanceRequest extends Model
             return self::PAYMENT_STATUS_FULLY_PAID;
         }
 
-        // Check if overdue (has unpaid installments past due date)
+        // Check if overdue (has unpaid scheduled installments past due date)
         $hasOverdue = $this->installments()
             ->where('is_paid', false)
+            ->where('status', EmployeeAdvanceInstallment::STATUS_SCHEDULED)
             ->where('due_date', '<', now()->toDateString())
             ->exists();
 
@@ -222,6 +223,7 @@ class AdvanceRequest extends Model
         return $query->where('remaining_total', '>', 0)
             ->whereHas('installments', function ($q) {
                 $q->where('is_paid', false)
+                    ->where('status', EmployeeAdvanceInstallment::STATUS_SCHEDULED)
                     ->where('due_date', '<', now()->toDateString());
             });
     }
@@ -238,6 +240,15 @@ class AdvanceRequest extends Model
             self::PAYMENT_STATUS_OVERDUE        => $query->overdue(),
             default                              => $query,
         };
+    }
+
+    /**
+     * Refresh remaining_total, paid_installments, and deduction_ends_at from installments.
+     */
+    public function recomputeTotals(): void
+    {
+        app(\App\Services\HR\Applications\AdvanceRequest\AdvanceInstallmentRecalculationService::class)
+            ->recomputeAdvanceTotals($this);
     }
 
     // ===================== Static Methods =====================

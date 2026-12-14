@@ -1092,6 +1092,12 @@ return [
   'defer_installment_desc' => 'سيتم تخطي القسط المحدد وإنشاء قسط جديد في نهاية جدول السداد.',
   'installment_not_found' => 'لم يتم العثور على القسط',
   'installment_deferred_success' => 'تم تأجيل القسط من :old_date إلى :new_date بنجاح',
+  'cancel_installment' => 'إلغاء قسط',
+  'cancel_installment_desc' => 'سيتم إلغاء القسط المحدد وإعادة احتساب الأقساط المتبقية الخاصة بالسلفة.',
+  'cancel_reason_placeholder' => 'اكتب سبب الإلغاء (اختياري)',
+  'installment_cancelled_success' => 'تم إلغاء القسط وإعادة احتساب الأقساط المتبقية بنجاح',
+  'installment_cannot_be_cancelled_status' => 'لا يمكن إلغاء هذا القسط لأنه مدفوع أو غير مجدول.',
+  'installment_cannot_cancel_payroll_exists' => 'لا يمكن إلغاء هذا القسط لأنه تم إنشاء راتب لهذا الشهر بالفعل.',
   'advance_exceeds_salary' => 'مبلغ السلفة (:amount) يتجاوز راتب الموظف (:salary)',
 
   // ===========================================

@@ -5,7 +5,11 @@ namespace App\Filament\Clusters\HRAttendanceReport\Resources;
 use App\Filament\Clusters\HRSalaryCluster;
 use App\Models\Branch;
 use App\Models\EmployeeAdvanceInstallment;
+use App\Services\HR\Applications\AdvanceRequest\AdvanceInstallmentCancellationService;
+use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Textarea;
+use Filament\Notifications\Notification;
 use Filament\Pages\Enums\SubNavigationPosition;
 use Filament\Resources\Resource;
 use Filament\Support\Enums\FontWeight;
@@ -17,6 +21,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Validation\ValidationException;
 
 class EmployeeAdvanceInstallmentResource extends Resource
 {
@@ -336,7 +341,61 @@ class EmployeeAdvanceInstallmentResource extends Resource
                     ->toggle()
                     ->query(fn (Builder $query): Builder => $query->overdue()),
             ], FiltersLayout::Modal)
-            ->filtersFormColumns(2);
+            ->filtersFormColumns(2)
+            ->recordActions([
+                static::cancelInstallmentAction(),
+            ]);
+    }
+
+    protected static function cancelInstallmentAction(): Action
+    {
+        return Action::make('cancel_installment')
+            ->label(__('lang.cancel_installment'))
+            ->icon('heroicon-o-x-circle')
+            ->color('danger')
+            ->requiresConfirmation()
+            ->modalHeading(__('lang.cancel_installment'))
+            ->modalDescription(__('lang.cancel_installment_desc'))
+            ->schema([
+                Textarea::make('reason')
+                    ->label(__('lang.reason'))
+                    ->rows(2)
+                    ->placeholder(__('lang.cancel_reason_placeholder')),
+            ])
+            ->visible(fn (EmployeeAdvanceInstallment $record): bool => static::canCancelInstallment($record))
+            ->action(fn (EmployeeAdvanceInstallment $record, array $data) => static::handleCancelInstallment($record, $data));
+    }
+
+    protected static function canCancelInstallment(EmployeeAdvanceInstallment $record): bool
+    {
+        if (! (isSuperAdmin() || isSystemManager() || isFinanceManager() || isHR())) {
+            return false;
+        }
+
+        return app(AdvanceInstallmentCancellationService::class)->canCancel($record);
+    }
+
+    protected static function handleCancelInstallment(EmployeeAdvanceInstallment $record, array $data): void
+    {
+        try {
+            app(AdvanceInstallmentCancellationService::class)->cancel(
+                $record,
+                $data['reason'] ?? null,
+                auth()->id()
+            );
+
+            Notification::make()
+                ->title(__('lang.success'))
+                ->body(__('lang.installment_cancelled_success'))
+                ->success()
+                ->send();
+        } catch (ValidationException $e) {
+            Notification::make()
+                ->title(__('lang.error'))
+                ->body(collect($e->errors())->flatten()->first() ?? $e->getMessage())
+                ->danger()
+                ->send();
+        }
     }
 
     public static function canCreate(): bool

@@ -1112,6 +1112,12 @@ return [
     'defer_installment_desc' => 'The selected installment will be skipped and a new one will be created at the end of the schedule.',
     'installment_not_found' => 'Installment not found',
     'installment_deferred_success' => 'Installment deferred from :old_date to :new_date successfully',
+    'cancel_installment' => 'Cancel Installment',
+    'cancel_installment_desc' => 'The selected installment will be cancelled and the remaining installments of the advance will be recalculated.',
+    'cancel_reason_placeholder' => 'Enter cancellation reason (optional)',
+    'installment_cancelled_success' => 'Installment cancelled and remaining installments recalculated successfully',
+    'installment_cannot_be_cancelled_status' => 'This installment cannot be cancelled because it is already paid or not scheduled.',
+    'installment_cannot_cancel_payroll_exists' => 'Cannot cancel this installment because the payroll for this month has already been generated.',
     'advance_exceeds_salary' => 'Advance amount (:amount) exceeds staff salary (:salary)',
 
     // ===========================================

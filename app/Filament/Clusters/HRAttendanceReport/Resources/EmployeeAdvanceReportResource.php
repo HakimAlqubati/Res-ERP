@@ -13,6 +13,7 @@ use App\Models\Branch;
 use App\Models\Employee;
 use App\Models\EmployeeAdvanceInstallment;
 use App\Models\EmployeeApplicationV2;
+use App\Services\HR\Applications\AdvanceRequest\AdvanceInstallmentCancellationService;
 use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
@@ -34,6 +35,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Validation\ValidationException;
 
 class EmployeeAdvanceReportResource extends Resource
 {
@@ -457,10 +459,102 @@ class EmployeeAdvanceReportResource extends Resource
                         ->modalDescription(__('lang.defer_installment_desc'))
                         ->modalSubmitActionLabel(__('lang.defer'))
                         ->visible(fn($record) => $record->remaining_total > 0 && $record->application?->status === EmployeeApplicationV2::STATUS_APPROVED && $record->finance_approved_by),
+                    static::cancelInstallmentAction(),
                 ])
 
             ])
             ->defaultSort('created_at', 'desc');
+    }
+
+    protected static function cancelInstallmentAction(): Action
+    {
+        return Action::make('cancel_installment')
+            ->label(__('lang.cancel_installment'))
+            ->icon('heroicon-o-x-circle')
+            ->color('danger')
+            ->modalHeading(__('lang.cancel_installment'))
+            ->modalDescription(__('lang.cancel_installment_desc'))
+            ->modalSubmitActionLabel(__('lang.cancel_installment'))
+            ->schema(fn (AdvanceRequest $record): array => static::cancelInstallmentFormSchema($record))
+            ->action(fn (array $data) => static::handleCancelInstallment($data))
+            ->visible(fn (AdvanceRequest $record): bool => static::canCancelAnyInstallment($record));
+    }
+
+    protected static function cancelInstallmentFormSchema(AdvanceRequest $record): array
+    {
+        $service = app(AdvanceInstallmentCancellationService::class);
+
+        $cancellableInstallments = $record->installments()
+            ->where('is_paid', false)
+            ->where('status', EmployeeAdvanceInstallment::STATUS_SCHEDULED)
+            ->orderBy('sequence')
+            ->get()
+            ->filter(fn (EmployeeAdvanceInstallment $inst) => $service->canCancel($inst));
+
+        return [
+            Select::make('installment_id')
+                ->label(__('lang.select_installment'))
+                ->options(
+                    $cancellableInstallments->mapWithKeys(fn (EmployeeAdvanceInstallment $inst) => [
+                        $inst->id => "#{$inst->sequence} - {$inst->due_date->format('Y-m')} (" . number_format($inst->installment_amount, 2) . ')',
+                    ])
+                )
+                ->required()
+                ->native(false),
+            Textarea::make('reason')
+                ->label(__('lang.reason'))
+                ->rows(2)
+                ->placeholder(__('lang.cancel_reason_placeholder')),
+        ];
+    }
+
+    protected static function canCancelAnyInstallment(AdvanceRequest $record): bool
+    {
+        if (! (isSuperAdmin() || isSystemManager() || isFinanceManager() || isHR())) {
+            return false;
+        }
+
+        return $record->remaining_total > 0
+            && $record->application?->status === EmployeeApplicationV2::STATUS_APPROVED
+            && (bool) $record->finance_approved_by
+            && $record->installments()
+                ->where('is_paid', false)
+                ->where('status', EmployeeAdvanceInstallment::STATUS_SCHEDULED)
+                ->exists();
+    }
+
+    protected static function handleCancelInstallment(array $data): void
+    {
+        $installment = EmployeeAdvanceInstallment::find($data['installment_id'] ?? null);
+
+        if (! $installment) {
+            Notification::make()
+                ->title(__('lang.error'))
+                ->body(__('lang.installment_not_found'))
+                ->danger()
+                ->send();
+            return;
+        }
+
+        try {
+            app(AdvanceInstallmentCancellationService::class)->cancel(
+                $installment,
+                $data['reason'] ?? null,
+                auth()->id()
+            );
+
+            Notification::make()
+                ->title(__('lang.success'))
+                ->body(__('lang.installment_cancelled_success'))
+                ->success()
+                ->send();
+        } catch (ValidationException $e) {
+            Notification::make()
+                ->title(__('lang.error'))
+                ->body(collect($e->errors())->flatten()->first() ?? $e->getMessage())
+                ->danger()
+                ->send();
+        }
     }
 
     public static function canCreate(): bool

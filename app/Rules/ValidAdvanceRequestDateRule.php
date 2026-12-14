@@ -51,6 +51,7 @@ class ValidAdvanceRequestDateRule implements ValidationRule
 
         $hasScheduled = EmployeeAdvanceInstallment::where('employee_id', $this->employeeId)
             ->where('is_paid', false)
+            ->where('status', EmployeeAdvanceInstallment::STATUS_SCHEDULED)
             ->exists();
 
         if ($hasScheduled) {
