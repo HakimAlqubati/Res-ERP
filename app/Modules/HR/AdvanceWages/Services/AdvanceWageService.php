@@ -4,6 +4,7 @@ namespace App\Modules\HR\AdvanceWages\Services;
 
 use App\Models\AdvanceWage;
 use App\Models\Employee;
+use App\Models\User;
 use App\Modules\HR\AdvanceWages\Interfaces\AdvanceWageServiceInterface;
 use App\Services\HR\Payroll\PayrollLockGuard;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -53,7 +54,7 @@ class AdvanceWageService implements AdvanceWageServiceInterface
             $data['branch_id'] = Employee::findOrFail($data['employee_id'])->branch_id;
         }
 
-        $data['created_by'] = auth()->id();
+        $data['created_by'] = $this->resolveActor()?->id;
         $data['status']     = AdvanceWage::STATUS_PENDING;
 
         return AdvanceWage::create($data);
@@ -91,13 +92,15 @@ class AdvanceWageService implements AdvanceWageServiceInterface
             $advanceWage->resetApprovalWorkflowOnRollback();
         }
 
-        if ($advanceWage->requiresApprovalWorkflow() && auth()->user()) {
-            return $advanceWage->approveViaWorkflow(auth()->user());
+        $actor = $this->resolveActor();
+
+        if ($advanceWage->requiresApprovalWorkflow() && $actor) {
+            return $advanceWage->approveViaWorkflow($actor);
         }
 
         $advanceWage->update([
             'status'      => AdvanceWage::STATUS_SETTLED,
-            'approved_by' => auth()->id(),
+            'approved_by' => $actor?->id,
             'approved_at' => now(),
         ]);
 
@@ -112,18 +115,29 @@ class AdvanceWageService implements AdvanceWageServiceInterface
             throw new InvalidArgumentException(__('Only pending or settled advance wages can be cancelled.'));
         }
 
+        $actor = $this->resolveActor();
+
         if (
             $advanceWage->status === AdvanceWage::STATUS_PENDING
             && $advanceWage->requiresApprovalWorkflow()
-            && auth()->user()
+            && $actor
         ) {
-            return $advanceWage->rejectViaWorkflow(auth()->user());
+            return $advanceWage->rejectViaWorkflow($actor);
         }
 
         $advanceWage->cancel();
         $advanceWage->resetApprovalWorkflowOnRollback();
 
         return $advanceWage;
+    }
+
+    protected function resolveActor(): ?User
+    {
+        $user = auth()->user()
+            ?? auth('api')->user()
+            ?? request()?->user();
+
+        return $user instanceof User ? $user : null;
     }
 
     /**

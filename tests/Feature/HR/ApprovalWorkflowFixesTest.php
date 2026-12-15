@@ -1277,4 +1277,86 @@ class ApprovalWorkflowFixesTest extends TestCase
         $this->assertTrue(\App\Filament\Clusters\HRAttenanceCluster\Resources\EmployeeOvertimeResource::canViewAny());
         $this->assertTrue(\App\Models\EmployeeOvertime::query()->forBranchManager()->whereKey($overtime->id)->exists());
     }
+
+    /**
+     * Observation #8:
+     * Approving an AdvanceWage via the mobile API (auth:api guard) succeeds when the workflow step
+     * is assigned to a custom role (created on the web guard), and rejects unauthorized users with an explanatory message.
+     */
+    public function test_observation_8_advance_wage_api_allows_custom_role_approval_via_api_guard(): void
+    {
+        $branch = $this->createTestBranch('Branch Obs 8');
+        [$applicantUser, $applicantEmp] = $this->createTestUserAndEmployee('Applicant Obs 8', $branch->id);
+        [$roleApproverUser] = $this->createTestUserAndEmployee('Custom Role Approver Obs 8', $branch->id);
+        [$unauthorizedUser] = $this->createTestUserAndEmployee('Unauthorized User Obs 8', $branch->id);
+
+        $customRole = Role::query()->create([
+            'name' => 'Custom Advance Approver ' . uniqid(),
+            'guard_name' => 'web',
+        ]);
+        $roleApproverUser->assignRole($customRole);
+        ApprovalWorkflowService::clearCache();
+
+        $policy = ApprovalPolicy::query()->create([
+            'name' => 'Advance Wage Custom Role Policy Obs 8',
+            'approvable_type' => \App\Models\AdvanceWage::class,
+            'application_type_id' => null,
+            'branch_ids' => [$branch->id],
+            'mode' => ApprovalMode::CONFIGURED_STEPS,
+            'active' => true,
+        ]);
+        $policy->policySteps()->create([
+            'step_order' => 1,
+            'approver_type' => ApprovalPolicyStepType::CUSTOM_ROLE,
+            'approver_role_id' => $customRole->id,
+        ]);
+
+        $advanceWage = \App\Models\AdvanceWage::withoutEvents(fn () => \App\Models\AdvanceWage::query()->create([
+            'employee_id' => $applicantEmp->id,
+            'branch_id' => $branch->id,
+            'date' => '2099-05-10',
+            'year' => 2099,
+            'month' => 5,
+            'amount' => 400,
+            'payment_method' => \App\Models\AdvanceWage::PAYMENT_METHOD_CASH,
+            'status' => \App\Models\AdvanceWage::STATUS_PENDING,
+            'reason' => 'API custom role test',
+            'created_by' => $applicantUser->id,
+        ]));
+        $advanceWage->initializeApprovalWorkflowIfRequired();
+
+        // 1. Unauthorized user calling API approve is rejected with explanatory message
+        $unauthorizedResponse = $this->actingAs($unauthorizedUser, 'api')
+            ->postJson("/api/hr/advanceWages/{$advanceWage->id}/approve");
+
+        $unauthorizedResponse->assertStatus(400)
+            ->assertJson([
+                'success' => false,
+            ]);
+        $this->assertStringContainsString(
+            "Waiting for any {$customRole->name} to approve step #1",
+            (string) $unauthorizedResponse->json('message')
+        );
+
+        // 2. Custom role user calling API approve via auth:api succeeds and settles the advance wage
+        ApprovalWorkflowService::clearCache();
+        $approvedResponse = $this->actingAs($roleApproverUser, 'api')
+            ->postJson("/api/hr/advanceWages/{$advanceWage->id}/approve");
+
+        $approvedResponse->assertOk()
+            ->assertJson([
+                'success' => true,
+            ]);
+
+        $this->assertSame(\App\Models\AdvanceWage::STATUS_SETTLED, $advanceWage->fresh()->status);
+        $this->assertSame($roleApproverUser->id, (int) $advanceWage->fresh()->approved_by);
+        $this->assertSame(
+            ApprovalStepStatus::APPROVED,
+            $advanceWage->approvalSteps()->first()->status
+        );
+        $this->assertSame(
+            $roleApproverUser->id,
+            (int) $advanceWage->approvalSteps()->first()->approver_user_id
+        );
+    }
 }
