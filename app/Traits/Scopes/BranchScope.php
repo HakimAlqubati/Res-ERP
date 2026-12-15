@@ -16,7 +16,7 @@ trait BranchScope
      */
     public function scopeForBranchManager(Builder $query, string $branchColumn = 'branch_id', string $employeeColumn = 'employee_id'): Builder
     {
-        $canViewAll = auth()->user()->employee
+        $canViewAll = auth()->user()?->employee
                 ?->settings
                 ?->can_view_all_branches ?? false;
         if($canViewAll && $query->getModel() instanceof \App\Models\Employee){

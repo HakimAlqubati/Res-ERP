@@ -1214,4 +1214,67 @@ class ApprovalWorkflowFixesTest extends TestCase
             $this->assertStringContainsString('Waiting for Assigned Manager P4O7 to approve step #1', $e->getMessage());
         }
     }
+
+    /**
+     * Observation #5 (Overtime):
+     * Regular staff or cross-branch manager assigned as custom_user approver on EmployeeOvertime
+     * gets resource visibility via EmployeeOvertimeResource::canViewAny() and sees the record in forBranchManager().
+     */
+    public function test_observation_5_custom_user_approver_can_view_assigned_overtime_resource(): void
+    {
+        $branchA = $this->createTestBranch('Branch A Overtime P5');
+        $branchB = $this->createTestBranch('Branch B Overtime P5');
+
+        [$applicantUser, $applicantEmp] = $this->createTestUserAndEmployee('Overtime Applicant', $branchA->id);
+        [$staffApproverUser] = $this->createTestUserAndEmployee('Overtime Staff Approver', $branchA->id);
+        [$branchBManagerUser] = $this->createTestUserAndEmployee('Overtime Branch B Manager', $branchB->id);
+
+        $staffRole = Role::query()->firstOrCreate(['id' => 8], ['name' => 'Staff', 'guard_name' => 'web']);
+        $branchManagerRole = Role::query()->firstOrCreate(['id' => 7], ['name' => 'Branch Manager', 'guard_name' => 'web']);
+
+        $staffApproverUser->assignRole($staffRole);
+        $branchBManagerUser->assignRole($branchManagerRole);
+        ApprovalWorkflowService::clearCache();
+
+        $policy = ApprovalPolicy::query()->create([
+            'name' => 'Overtime Custom User Policy',
+            'approvable_type' => \App\Models\EmployeeOvertime::class,
+            'application_type_id' => null,
+            'branch_ids' => [$branchA->id],
+            'mode' => ApprovalMode::CONFIGURED_STEPS,
+            'active' => true,
+        ]);
+
+        $policy->policySteps()->createMany([
+            [
+                'step_order' => 1,
+                'approver_type' => ApprovalPolicyStepType::CUSTOM_USER,
+                'approver_user_id' => $staffApproverUser->id,
+            ],
+            [
+                'step_order' => 2,
+                'approver_type' => ApprovalPolicyStepType::CUSTOM_USER,
+                'approver_user_id' => $branchBManagerUser->id,
+            ],
+        ]);
+
+        $overtime = \App\Models\EmployeeOvertime::withoutEvents(fn () => \App\Models\EmployeeOvertime::query()->create([
+            'employee_id' => $applicantEmp->id,
+            'branch_id' => $branchA->id,
+            'date' => '2099-04-10',
+            'hours' => 2,
+            'type' => \App\Models\EmployeeOvertime::TYPE_BASED_ON_DAY,
+            'status' => \App\Models\EmployeeOvertime::STATUS_PENDING,
+            'created_by' => $applicantUser->id,
+        ]));
+        $overtime->initializeApprovalWorkflowIfRequired();
+
+        $this->actingAs($staffApproverUser);
+        $this->assertTrue(\App\Filament\Clusters\HRAttenanceCluster\Resources\EmployeeOvertimeResource::canViewAny());
+        $this->assertTrue(\App\Models\EmployeeOvertime::query()->forBranchManager()->whereKey($overtime->id)->exists());
+
+        $this->actingAs($branchBManagerUser);
+        $this->assertTrue(\App\Filament\Clusters\HRAttenanceCluster\Resources\EmployeeOvertimeResource::canViewAny());
+        $this->assertTrue(\App\Models\EmployeeOvertime::query()->forBranchManager()->whereKey($overtime->id)->exists());
+    }
 }

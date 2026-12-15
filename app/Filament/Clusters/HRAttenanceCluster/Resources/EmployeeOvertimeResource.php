@@ -91,6 +91,26 @@ class EmployeeOvertimeResource extends Resource
             ]);
     }
 
+    public static function canViewAny(): bool
+    {
+        if (static::hasAssignedOvertimeApprovalSteps()) {
+            return true;
+        }
+
+        return parent::canViewAny();
+    }
+
+    public static function shouldRegisterNavigation(): bool
+    {
+        return static::canViewAny();
+    }
+
+    private static function hasAssignedOvertimeApprovalSteps(): bool
+    {
+        return auth()->check()
+            && \App\Modules\HR\ApprovalPolicies\Models\ApprovalStep::userHasAssignedSteps(auth()->user(), static::$model);
+    }
+
     public static function canCreate(): bool
     {
         if (isSystemManager() || isSuperAdmin() || isBranchManager()) {
