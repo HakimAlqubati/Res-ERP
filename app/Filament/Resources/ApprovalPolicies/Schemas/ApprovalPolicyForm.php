@@ -50,14 +50,7 @@ class ApprovalPolicyForm
                                             ->placeholder(__('Example: Leave approval - branch manager'))
                                             ->rules([
                                                 fn (Get $get, ?Model $record) => function (string $attribute, $value, \Closure $fail) use ($get, $record) {
-                                                    $type = $get('approvable_type');
-                                                    $appId = $get('application_type_id');
-
-                                                    if (! $type) {
-                                                        [$type, $appId] = ApprovalSubjectRegistry::decodeCombinedSubject(
-                                                            $get('approval_subject_combined')
-                                                        );
-                                                    }
+                                                    [$type, $appId] = self::resolveSelectedSubject($get);
 
                                                     (new UniqueApprovalPolicy(
                                                         ignoreId: $record?->id,
@@ -98,26 +91,9 @@ class ApprovalPolicyForm
                                     ->columnSpanFull()
                                     ->schema([
                                         Hidden::make('approvable_type')
-                                            ->dehydrateStateUsing(function ($state, Get $get): ?string {
-                                                if ($state) {
-                                                    return (string) $state;
-                                                }
-                                                [$type] = ApprovalSubjectRegistry::decodeCombinedSubject(
-                                                    $get('approval_subject_combined')
-                                                );
-                                                return $type;
-                                            }),
+                                            ->dehydrateStateUsing(fn ($state, Get $get): ?string => self::resolveSelectedSubject($get)[0] ?? ($state ? (string) $state : null)),
                                         Hidden::make('application_type_id')
-                                            ->dehydrateStateUsing(function ($state, Get $get): ?int {
-                                                $combined = $get('approval_subject_combined');
-                                                if ($combined) {
-                                                    [, $appId] = ApprovalSubjectRegistry::decodeCombinedSubject($combined);
-                                                    return $appId;
-                                                }
-                                                return ($state !== null && $state !== '' && $state !== 'all')
-                                                    ? (int) $state
-                                                    : null;
-                                            }),
+                                            ->dehydrateStateUsing(fn ($state, Get $get): ?int => self::resolveSelectedSubject($get)[1]),
 
                                         Select::make('approval_subject_combined')
                                             ->label(__('Approval Subject'))
@@ -220,5 +196,28 @@ class ApprovalPolicyForm
                     ->columnSpanFull(),
             ])
             ->columns(1);
+    }
+
+    /**
+     * Resolve [approvable_type, application_type_id] from the combined subject selector first,
+     * falling back to the hidden fields to avoid stale state during validation or dehydration.
+     *
+     * @return array{0: ?string, 1: ?int}
+     */
+    private static function resolveSelectedSubject(Get $get): array
+    {
+        $combined = $get('approval_subject_combined');
+
+        if (filled($combined)) {
+            return ApprovalSubjectRegistry::decodeCombinedSubject((string) $combined);
+        }
+
+        $type = $get('approvable_type');
+        $rawAppId = $get('application_type_id');
+        $appId = ($rawAppId !== null && $rawAppId !== '' && $rawAppId !== 'all')
+            ? (int) $rawAppId
+            : null;
+
+        return [$type ? (string) $type : null, $appId];
     }
 }
