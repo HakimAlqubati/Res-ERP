@@ -370,16 +370,13 @@ class EmployeeAdvanceReportResource extends Resource
                 ActionGroup::make([
 
                     \App\Filament\Clusters\HRApplicationsCluster\Resources\EmployeeApplicationResource::advanceInstallmentsAction()
-                    ->visible(function ($record) {
-                        if($record->application->status === EmployeeApplicationV2::STATUS_REJECTED) {
-                            return false;
-                        }
-                        return true;
-                    }),
+                        ->visible(function ($record) {
+                            return $record->application?->status === EmployeeApplicationV2::STATUS_APPROVED;
+                        }),
                     EmployeeApplicationResource::exportAdvanceRequestPdf(),
                     EmployeeApplicationResource::financeApproveAdvanceRequest()
                         ->visible(function ($record) {
-                            if($record->application->status === EmployeeApplicationV2::STATUS_REJECTED) {
+                            if ($record->application?->status !== EmployeeApplicationV2::STATUS_APPROVED) {
                                 return false;
                             }
                             if ((isFinanceManager() || isHR() || isSuperAdmin())
@@ -391,7 +388,7 @@ class EmployeeAdvanceReportResource extends Resource
                         }),
                     EmployeeApplicationResource::financeRejectAdvanceRequest()
                         ->visible(function ($record) {
-                            if($record->application->status === EmployeeApplicationV2::STATUS_REJECTED) {
+                            if ($record->application?->status !== EmployeeApplicationV2::STATUS_APPROVED) {
                                 return false;
                             }
                             if ((isFinanceManager() || isHR() || isSuperAdmin())

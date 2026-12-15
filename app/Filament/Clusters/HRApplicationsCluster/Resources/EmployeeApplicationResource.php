@@ -430,12 +430,21 @@ class EmployeeApplicationResource extends Resource
                 DB::beginTransaction();
                 try {
                     // Approve as Financial Manager
-                    $classType = get_class($record);
-                    if ($classType == AdvanceRequest::class) {
-                        $record = $record->application;
-                        $record = EmployeeApplicationV2::find($record->id);
+                    if ($record instanceof AdvanceRequest) {
+                        $record = EmployeeApplicationV2::find($record->application_id);
                     }
-                    $advanceRequest = $record->advanceRequest;
+                    $advanceRequest = $record?->advanceRequest;
+
+                    if (! $record || ! $advanceRequest) {
+                        Notification::make()
+                            ->danger()
+                            ->title(__('lang.error') ?: 'Error')
+                            ->body('Advance request record not found.')
+                            ->send();
+
+                        DB::rollBack();
+                        return;
+                    }
 
                     $deductionDate = \Carbon\Carbon::parse($data['deduction_starts_from'] ?? $advanceRequest->deduction_starts_from);
                     if (app(\App\Services\HR\Payroll\PayrollLockGuard::class)->isLocked($advanceRequest->employee_id, $deductionDate->year, $deductionDate->month)) {
@@ -478,19 +487,16 @@ class EmployeeApplicationResource extends Resource
             ->schema(function ($record) {
 
 
-                $classType = get_class($record);
-                if ($classType == AdvanceRequest::class) {
-                    $record = $record->application;
-                    $record = EmployeeApplicationV2::find($record->id);
+                if ($record instanceof AdvanceRequest) {
+                    $record = EmployeeApplicationV2::find($record->application_id);
                 }
-                // dd($record,$record->employee);
-                $details = $record->advanceRequest;
-                $employee = $record->employee;
+                $details = $record?->advanceRequest;
+                $employee = $record?->employee;
                 $currency = $employee?->currency ?? getDefaultCurrency();
 
                 $detailDate             = $details?->date;
                 $monthlyDeductionAmount = $details?->monthly_deduction_amount;
-                $advanceAmount          = $details->advance_amount;
+                $advanceAmount          = $details?->advance_amount;
 
                 $deductionStartsFrom       = $details?->deduction_starts_from;
                 $deductionEndsAt           = $details?->deduction_ends_at;
@@ -1205,9 +1211,9 @@ class EmployeeApplicationResource extends Resource
             ->color('success')
             ->tooltip('Export Advance Request PDF')
             ->icon('heroicon-o-document-arrow-down')
-            ->visible(fn($record): bool => ($record->application_type_id == EmployeeApplicationV2::APPLICATION_TYPE_ADVANCE_REQUEST))
+            ->visible(fn($record): bool => ($record instanceof AdvanceRequest) || ($record->application_type_id == EmployeeApplicationV2::APPLICATION_TYPE_ADVANCE_REQUEST))
             ->action(function ($record) {
-                if (get_class($record) == AdvanceRequest::class) {
+                if ($record instanceof AdvanceRequest) {
                     $record = $record->application;
                 }
                 return app(\App\Reports\HR\AdvanceRequestSlipReport::class)->generate($record->id);
@@ -1229,8 +1235,24 @@ class EmployeeApplicationResource extends Resource
                 return true;
             })
             ->schema(function ($record) {
-                $advanceRequest = $record instanceof \App\Models\AdvanceRequest ? $record : $record->advanceRequest;
-                $installments = $advanceRequest ? $advanceRequest->installments()->orderBy('sequence')->get() : collect();
+                $advanceRequest = $record instanceof \App\Models\AdvanceRequest ? $record : $record?->advanceRequest;
+                $applicationId = $record instanceof \App\Models\AdvanceRequest ? $record->application_id : $record?->id;
+
+                $installments = ($advanceRequest || $applicationId)
+                    ? \App\Models\EmployeeAdvanceInstallment::query()
+                        ->where(function ($query) use ($advanceRequest, $applicationId) {
+                            if ($advanceRequest) {
+                                $query->where('advance_request_id', $advanceRequest->id);
+                            }
+                            if ($applicationId) {
+                                $advanceRequest
+                                    ? $query->orWhere('application_id', $applicationId)
+                                    : $query->where('application_id', $applicationId);
+                            }
+                        })
+                        ->orderBy('sequence')
+                        ->get()
+                    : collect();
 
                 return [
                     \Filament\Forms\Components\Repeater::make('installments')
