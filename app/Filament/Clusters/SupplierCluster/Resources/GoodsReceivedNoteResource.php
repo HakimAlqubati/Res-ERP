@@ -422,7 +422,7 @@ class GoodsReceivedNoteResource extends Resource
                                     TextInput::make('price')
                                         ->label(__('lang.price'))
                                         ->numeric()
-                                        ->minValue(0.1)
+                                        ->minValue(0.0001)
                                         ->live(onBlur: true)
                                         ->afterStateUpdated(function ($set, $get) {
                                             $quantity = (float) ($get('quantity') ?? 0);
