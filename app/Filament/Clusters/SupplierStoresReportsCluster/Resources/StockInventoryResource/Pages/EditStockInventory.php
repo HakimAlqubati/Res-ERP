@@ -8,6 +8,7 @@ use App\Models\FinancialTransaction;
 use App\Models\InventoryTransaction;
 use App\Models\StockAdjustmentDetail;
 use App\Models\StockInventory;
+use App\Validators\Inventory\StockInventoryRollbackValidator;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
@@ -84,28 +85,8 @@ class EditStockInventory extends EditRecord
                 ->pluck('id');
 
             if ($adjDetailIds->isNotEmpty()) {
-                // 2. Safety check: Ensure no downstream transactions have consumed from inbound adjustments
-                $inboundTxIds = InventoryTransaction::withTrashed()
-                    ->whereIn('transactionable_id', $adjDetailIds)
-                    ->where('transactionable_type', StockAdjustmentDetail::class)
-                    ->where('movement_type', InventoryTransaction::MOVEMENT_IN)
-                    ->pluck('id');
-
-                if ($inboundTxIds->isNotEmpty()) {
-                    $consumedOutTransactions = InventoryTransaction::whereIn('source_transaction_id', $inboundTxIds)
-                        ->where('movement_type', InventoryTransaction::MOVEMENT_OUT)
-                        ->with('product:id,name,code')
-                        ->get();
-
-                    if ($consumedOutTransactions->isNotEmpty()) {
-                        $productNames = $consumedOutTransactions
-                            ->map(fn ($tx) => $tx->product ? "{$tx->product->code} - {$tx->product->name}" : "Product #{$tx->product_id}")
-                            ->unique()
-                            ->implode(', ');
-
-                        throw new \Exception("Cannot rollback: Added stock has already been used for ({$productNames}).");
-                    }
-                }
+                // 2. Safety check: Ensure no downstream or subsequent outbound transactions exist
+                StockInventoryRollbackValidator::validate($inventory);
 
                 // 3. Batch force-delete InventoryTransactions linked to these adjustments
                 InventoryTransaction::withTrashed()
