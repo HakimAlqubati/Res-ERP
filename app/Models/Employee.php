@@ -77,6 +77,7 @@ class Employee extends Model implements Auditable
         'birthday',
         'salary_allocation_rule',
         'can_add_branch_order',
+        'can_send_order_directly_to_store',
         'allow_attendance_from_any_branch',
         'created_by',
         'updated_by',
@@ -145,6 +146,7 @@ class Employee extends Model implements Auditable
         'no_shift_is_present',
         'birthday',
         'can_add_branch_order',
+        'can_send_order_directly_to_store',
         'allow_attendance_from_any_branch',
         'dynamic_field_values',
         'emergency_number',
@@ -157,6 +159,7 @@ class Employee extends Model implements Auditable
         'is_mtd_applicable'                => 'boolean',
         'has_auto_weekly_leave'            => 'boolean',
         'can_add_branch_order'             => 'boolean',
+        'can_send_order_directly_to_store' => 'boolean',
         'allow_attendance_from_any_branch' => 'boolean',
         'max_weekly_leave_days'            => 'integer',
         'no_shift_is_present'              => 'boolean',
@@ -181,6 +184,16 @@ class Employee extends Model implements Auditable
     // ─────────────────────────────────────────────────────────────
     // Helpers
     // ─────────────────────────────────────────────────────────────
+
+    /**
+     * Check if the employee is allowed to send branch orders directly to the store
+     * without waiting for branch manager approval.
+     */
+    public function canSendOrderDirectlyToStore(): bool
+    {
+        return (bool) $this->can_add_branch_order
+            && (bool) $this->can_send_order_directly_to_store;
+    }
 
     /**
      * Get the effective salary allocation rule for the employee.

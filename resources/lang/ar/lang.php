@@ -376,6 +376,8 @@ return [
   'max_weekly_leave_days_hint' => 'تجاوز الإعداد الافتراضي (4 أيام). اتركه فارغاً لاستخدام الافتراضي.',
   'no_shift_is_present' => 'حضور بدون شفت',
   'can_add_branch_order' => 'يمكنه إضافة طلب فرع',
+  'can_send_order_directly_to_store' => 'إرسال الطلب مباشرة للمخزن',
+  'can_send_order_directly_to_store_hint' => 'يسمح للموظف بإرسال الطلب مباشرة إلى المخزن دون انتظار اعتماد مدير الفرع.',
 
   // ===========================================
   // HRMS - Attendance & Shifts

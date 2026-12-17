@@ -26,6 +26,7 @@ class EmployeeController extends Controller
             'phone_number',
             'email',
             'can_add_branch_order',
+            'can_send_order_directly_to_store',
         )
             ->when(request('branch_id'), function ($query, $branchId) {
                 $query->where('branch_id', $branchId);
@@ -69,6 +70,7 @@ class EmployeeController extends Controller
                     'phone_number' => $emp->phone_number,
                     'email' => $emp->email,
                     'can_add_branch_order' => (bool) $emp->can_add_branch_order,
+                    'can_send_order_directly_to_store' => $emp->canSendOrderDirectlyToStore(),
                 ];
             });
 
@@ -92,6 +94,7 @@ class EmployeeController extends Controller
             'phone_number',
             'email',
             'can_add_branch_order',
+            'can_send_order_directly_to_store',
         )
         ->with('branch:id,name')
             ->when(request('branch_id'), function ($query, $branchId) {
@@ -140,6 +143,7 @@ class EmployeeController extends Controller
                     'phone_number' => $emp->phone_number,
                     'email' => $emp->email,
                     'can_add_branch_order' => (bool) $emp->can_add_branch_order,
+                    'can_send_order_directly_to_store' => $emp->canSendOrderDirectlyToStore(),
                 ];
             });
 

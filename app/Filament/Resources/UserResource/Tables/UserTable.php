@@ -94,6 +94,12 @@ class UserTable
                     ->alignCenter()
                     ->toggleable(isToggledHiddenByDefault: true),
 
+                IconColumn::make('can_send_order_directly_to_store')
+                    ->label(__('lang.can_send_order_directly_to_store'))
+                    ->boolean()
+                    ->alignCenter()
+                    ->toggleable(isToggledHiddenByDefault: true),
+
                 TextColumn::make('branch.name')->searchable()->label('Branch')
                     ->toggleable(isToggledHiddenByDefault: false)->limit(20)
                     ->tooltip(fn ($state) => $state),

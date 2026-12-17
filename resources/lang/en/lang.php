@@ -395,6 +395,8 @@ return [
     'max_weekly_leave_days_hint' => 'Override the default (4 days). Leave blank to use system default.',
     'no_shift_is_present' => 'Attendance Without Shift',
     'can_add_branch_order' => 'Can Add Branch Order',
+    'can_send_order_directly_to_store' => 'Can Send Order Directly to Store',
+    'can_send_order_directly_to_store_hint' => 'Allows the employee to send orders directly to the store without waiting for branch manager approval.',
 
     // ===========================================
     // HRMS - Attendance & Shifts
