@@ -257,13 +257,15 @@ class OrderRepository implements OrderRepositoryInterface
             }
 
             // Only look for pending TYPE_NORMAL orders to avoid mixing with manufacturing orders
-            $pendingOrderId = Order::where('status', Order::PENDING_APPROVAL)
-                ->where('branch_id', $branchId)
-                ->where('type', Order::TYPE_NORMAL)
-                ->where('active', 1)
-                ->value('id') ?? 0;
+            $pendingOrderId = $user->canSendOrderDirectlyToStore()
+                ? 0
+                : (Order::where('status', Order::PENDING_APPROVAL)
+                    ->where('branch_id', $branchId)
+                    ->where('type', Order::TYPE_NORMAL)
+                    ->where('active', 1)
+                    ->value('id') ?? 0);
 
-            $orderStatus = $isEffectiveManager ? Order::ORDERED : Order::PENDING_APPROVAL;
+            $orderStatus = $this->resolveInitialOrderStatus($user, $isEffectiveManager);
 
 
 
@@ -510,12 +512,14 @@ class OrderRepository implements OrderRepositoryInterface
         $manufacturedProductIds = [];
 
         // Check for existing pending manufacturing order for this specific manufacturing branch
-        $manufacturingOrder = Order::where('status', Order::PENDING_APPROVAL)
-            ->where('branch_id', $effectiveBranch?->id)
-            ->where('store_id', $manufacturingBranch->store_id)
-            ->where('type', Order::TYPE_MANUFACTURING)
-            ->where('active', 1)
-            ->first();
+        $manufacturingOrder = auth()->user()?->canSendOrderDirectlyToStore()
+            ? null
+            : Order::where('status', Order::PENDING_APPROVAL)
+                ->where('branch_id', $effectiveBranch?->id)
+                ->where('store_id', $manufacturingBranch->store_id)
+                ->where('type', Order::TYPE_MANUFACTURING)
+                ->where('active', 1)
+                ->first();
 
         if ($manufacturingOrder) {
             $manufacturingOrder->update(['updated_by' => auth()->id()]);
@@ -567,6 +571,16 @@ class OrderRepository implements OrderRepositoryInterface
         }
 
         return $manufacturedProductIds;
+    }
+
+    /**
+     * Resolve initial order status based on manager privileges or user's direct-to-store permission.
+     */
+    private function resolveInitialOrderStatus(User $user, bool $isEffectiveManager): string
+    {
+        return ($isEffectiveManager || $user->canSendOrderDirectlyToStore())
+            ? Order::ORDERED
+            : Order::PENDING_APPROVAL;
     }
 
 

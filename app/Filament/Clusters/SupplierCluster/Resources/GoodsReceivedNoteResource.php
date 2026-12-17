@@ -422,7 +422,7 @@ class GoodsReceivedNoteResource extends Resource
                                     TextInput::make('price')
                                         ->label(__('lang.price'))
                                         ->numeric()
-                                        ->minValue(0.1)
+                                        ->minValue(0.0001)
                                         ->live(onBlur: true)
                                         ->afterStateUpdated(function ($set, $get) {
                                             $quantity = (float) ($get('quantity') ?? 0);
@@ -682,26 +682,19 @@ class GoodsReceivedNoteResource extends Resource
                         ])
                         ->action(function (array $data, GoodsReceivedNote $record) {
                             try {
-                                DB::beginTransaction();
-
                                 $result = $record->handleCancellation($record, $data['reason']);
 
-                                DB::commit();
-
-                                if (! $result['status']) {
-                                    showWarningNotifiMessage('Failed', $result['message']);
-                                    DB::rollBack();
-                                }
-                                if ($result['status'])
+                                if ($result['status'] === true) {
                                     showSuccessNotifiMessage('Success', $result['message']);
+                                } else {
+                                    showWarningNotifiMessage('Failed', $result['message']);
+                                }
                             } catch (Throwable $e) {
-                                DB::rollBack();
                                 showWarningNotifiMessage('Error', $e->getMessage());
-                                DB::rollBack();
                                 report($e);
                             }
                         })
-                        ->visible(fn(GoodsReceivedNote $record) => ! $record->cancelled)->hidden(),
+                        ->visible(fn(GoodsReceivedNote $record): bool => ! $record->isCancelled()),
                     Action::make('restore')
                         ->label('Restore')
                         ->icon(Heroicon::ArrowPath)

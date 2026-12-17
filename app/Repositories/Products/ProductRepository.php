@@ -574,6 +574,7 @@ class ProductRepository implements ProductRepositoryInterface
             LEFT JOIN unit_prices up
                    ON up.product_id = it_in.product_id
                   AND up.unit_id    = it_in.unit_id
+                  AND up.deleted_at IS NULL
             LEFT JOIN branches b
                    ON b.store_id = it_in.store_id
 
@@ -612,22 +613,37 @@ class ProductRepository implements ProductRepositoryInterface
             if (($r->remaining_qty_unit ?? 0) <= 0) {
                 continue;
             }
-            $obj               = new \stdClass();
-            $obj->code         = $r->product_code ?? '';
-            $obj->product      = $r->product_name ?? '';
-            $obj->branch       = $r->branch_name ?? '';   // <— اسم الموزع/الفرع
-            $obj->package_size = (float)($r->package_size ?? 1);
-            $obj->unit         = $r->unit_name ?? '';
-            $obj->quantity     = formatQunantity((float)($r->remaining_qty_unit ?? 0));
-            $obj->in_quantity  = formatQunantity((float)($r->in_qty_base ?? 0));
-            $obj->out_quantity = formatQunantity((float)($r->out_qty_base ?? 0));
-            $obj->price        = formatMoneyWithCurrency((float)($r->unit_price ?? 0));
-            $obj->subtotal     = formatMoneyWithCurrency((float)($r->unit_price * $r->remaining_qty_unit)); // ✅
-            $obj->subtotal_raw = (float)($r->unit_price * $r->remaining_qty_unit);
-            $final[]           = $obj;
+            $final[] = $this->formatTransactionReportRow($r);
         }
 
         return $final;
+    }
+
+    /**
+     * Format a raw transaction report row into the view-ready object structure.
+     */
+    private function formatTransactionReportRow(object $row): \stdClass
+    {
+        $remainingQty = (float) ($row->remaining_qty_unit ?? 0);
+        $unitPrice    = (float) ($row->unit_price ?? 0);
+        $subtotalRaw  = $unitPrice * $remainingQty;
+
+        $obj               = new \stdClass();
+        $obj->code         = $row->product_code ?? '';
+        $obj->product      = $row->product_name ?? '';
+        $obj->branch       = $row->branch_name ?? '';
+        $obj->package_size = (float) ($row->package_size ?? 1);
+        $obj->unit         = $row->unit_name ?? '';
+        $obj->quantity     = formatQunantity($remainingQty);
+        $obj->quantity_raw = $remainingQty;
+        $obj->in_quantity  = formatQunantity((float) ($row->in_qty_base ?? 0));
+        $obj->out_quantity = formatQunantity((float) ($row->out_qty_base ?? 0));
+        $obj->price        = formatMoneyWithCurrency($unitPrice);
+        $obj->price_raw    = $unitPrice;
+        $obj->subtotal     = formatMoneyWithCurrency($subtotalRaw);
+        $obj->subtotal_raw = $subtotalRaw;
+
+        return $obj;
     }
 
 
