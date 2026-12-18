@@ -8,6 +8,7 @@ use App\Models\Equipment;
 use App\Models\Order;
 use App\Models\OrderDetails;
 use App\Models\Product;
+use App\Services\DefaultManufacturingStoreService;
 use App\Services\Firebase\FcmClient;
 use App\Services\InventoryService;
 use App\Services\MultiProductsInventoryService;
@@ -86,7 +87,9 @@ class TestController4 extends Controller
             $where[] = 'o.status IN (' . implode(',', $statuses) . ')';
         }
         // ✅ فلترة الفروع التصنيعية (المطبخ المركزي) — يدعم الفرع الأساسي والإضافي
+        $manufacturingStoreService = app(DefaultManufacturingStoreService::class);
         $kitchenBranch = $user->getCentralKitchenBranch();
+        $userKitchenBranchIds = $user->getCentralKitchenBranchIds();
 
         if ($kitchenBranch && !isStoreManager()) {
             if ($kitchenBranch->manager_abel_show_orders) {
@@ -96,15 +99,8 @@ class TestController4 extends Controller
                     ->pluck('id')->toArray();
 
                 if (count($branchIds)) {
-                    $otherBranchesCategories = Branch::centralKitchens()
-                        ->where('id', '!=', $kitchenBranch->id)
-                        ->with('categories:id')
-                        ->get()
-                        ->pluck('categories')
-                        ->flatten()
-                        ->pluck('id')
-                        ->unique()
-                        ->toArray();
+                    $otherBranchesCategories = $manufacturingStoreService
+                        ->getOtherManufacturingBranchesCategoryIds($userKitchenBranchIds);
                     $branchIdsStr = implode(',', $branchIds);
                     $where[] = "(o.branch_id IN ($branchIdsStr) OR o.branch_id = {$kitchenBranch->id})";
                     $categoryExclusion = count($otherBranchesCategories)
@@ -143,14 +139,8 @@ class TestController4 extends Controller
                     WHERE od.order_id = o.id AND c.id IN ($categoryIds)
                 ) OR o.customer_id = {$user->id})";
             } else {
-                $allCustomizedCategories = Branch::centralKitchens()
-                    ->with('categories:id')
-                    ->get()
-                    ->pluck('categories')
-                    ->flatten()
-                    ->pluck('id')
-                    ->unique()
-                    ->toArray();
+                $allCustomizedCategories = $manufacturingStoreService
+                    ->getAllAssignedManufacturingCategoryIds();
                 if (count($allCustomizedCategories)) {
                     $allCustomizedCategoriesStr = implode(',', $allCustomizedCategories);
                     $where[] = "EXISTS (
@@ -279,17 +269,11 @@ class TestController4 extends Controller
         // }
 
         // ✅ يدعم الفرع الأساسي والإضافي
+        $manufacturingStoreService = app(DefaultManufacturingStoreService::class);
         $kitchenBranch = $user->getCentralKitchenBranch();
 
-        $otherBranchesCategories = Branch::centralKitchens()
-            ->where('id', '!=', $kitchenBranch?->id)
-            ->with('categories:id')
-            ->get()
-            ->pluck('categories')
-            ->flatten()
-            ->pluck('id')
-            ->unique()
-            ->toArray();
+        $otherBranchesCategories = $manufacturingStoreService
+            ->getOtherManufacturingBranchesCategoryIds($user->getCentralKitchenBranchIds());
 
         $query = "
         SELECT
@@ -365,14 +349,8 @@ class TestController4 extends Controller
             }
         }
         if (isStoreManager() && !$kitchenBranch) {
-            $allCustomizedCategories = Branch::centralKitchens()
-                ->with('categories:id')
-                ->get()
-                ->pluck('categories')
-                ->flatten()
-                ->pluck('id')
-                ->unique()
-                ->toArray();
+            $allCustomizedCategories = $manufacturingStoreService
+                ->getAllAssignedManufacturingCategoryIds();
             if (count($allCustomizedCategories)) {
                 $allCustomizedCategoriesStr = implode(',', $allCustomizedCategories);
                 $query .= "

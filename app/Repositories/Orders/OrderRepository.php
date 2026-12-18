@@ -16,6 +16,7 @@ use App\Models\OrderDetails;
 use App\Models\Store;
 use App\Models\UnitPrice;
 use App\Models\User;
+use App\Services\DefaultManufacturingStoreService;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -47,15 +48,8 @@ class OrderRepository implements OrderRepositoryInterface
             $query->where('type', $request->type);
         }
 
-        $otherBranchesCategories = Branch::centralKitchens()
-            ->where('id', '!=', auth()->user()?->branch?->id) // نستثني فرع المستخدم
-            ->with('categories:id')
-            ->get()
-            ->pluck('categories')
-            ->flatten()
-            ->pluck('id')
-            ->unique()
-            ->toArray();
+        $otherBranchesCategories = app(DefaultManufacturingStoreService::class)
+            ->getOtherManufacturingBranchesCategoryIds(auth()->user()?->getCentralKitchenBranchIds() ?? []);
         if (isBranchManager()) {
 
             if (!isStoreManager() && auth()->user()->branch->is_kitchen) {
@@ -124,7 +118,7 @@ class OrderRepository implements OrderRepositoryInterface
 
             $query->where('status', '!=', Order::PENDING_APPROVAL);
 
-            $customCategories = auth()->user()?->branch?->categories()->pluck('category_id')->toArray() ?? [];
+            $customCategories = auth()->user()?->getCentralKitchenCategories() ?? [];
             if (auth()->user()->branch?->is_central_kitchen && count($customCategories) > 0) {
                 $query->whereHas('orderDetails.product.category', function ($q) use ($customCategories) {
                     $q->whereIn('categories.id', $customCategories);
@@ -274,46 +268,21 @@ class OrderRepository implements OrderRepositoryInterface
             $description = $request->input('description');
 
 
-            // Array to hold IDs of manufactured products.
-            $allManufacturingBranches = Branch::active()
-                ->withoutGlobalScopes()
-                ->centralKitchens()
-                ->with('categories:id')
-                ->get(['id', 'name', 'store_id']);
+            $manufacturingGroups = $this->groupManufacturingOrderDetails($allOrderDetails, $user);
 
             $manufacturedProductIds = [];
-            // Loop through each manufacturing branch to handle orders related to manufacturing products.
-            foreach ($allManufacturingBranches as $branch) {
-                // Get categories for the current branch.
-                $categories = $branch->categories->pluck('id')->toArray();
-                // Filter order details based on whether they belong to a manufacturing category.
-                $productsForThisBranch = collect($allOrderDetails)->filter(function ($item) use ($categories, $branch, $user) {
-                    $product = Product::find($item['product_id']);
-                    $userBranchIds = $user->all_branch_ids;
-                    $isForbidden = auth()->check() &&
-                        in_array($branch->id, $userBranchIds) &&
-                        in_array($product->category_id, $categories);
-                    if ($isForbidden) {
-                        throw new Exception("You cannot request the product ({$product->name}-{$product->id}) because it belongs to a manufacturing category assigned to your own branch.");
-                    }
-                    return $product && in_array($product->category_id, $categories);
-                })->values()->all();
-
-
-                // If there are any products for this branch, create a manufacturing order.
-                if (count($productsForThisBranch) > 0) {
-                    $ids = $this->storeManufacturingOrderDetails(
-                        $productsForThisBranch,
-                        $isEffectiveManager,
-                        $orderStatus,
-                        $customerId,
-                        $effectiveBranch,
-                        $branch,
-                        $notes,
-                        $description
-                    );
-                    $manufacturedProductIds = array_merge($manufacturedProductIds, $ids);
-                }
+            foreach ($manufacturingGroups as $group) {
+                $ids = $this->storeManufacturingOrderDetails(
+                    $group['items'],
+                    $isEffectiveManager,
+                    $orderStatus,
+                    $customerId,
+                    $effectiveBranch,
+                    $group['branch'],
+                    $notes,
+                    $description
+                );
+                $manufacturedProductIds = array_merge($manufacturedProductIds, $ids);
             }
 
             // Filter out the manufactured products from the normal order details.
@@ -492,6 +461,50 @@ class OrderRepository implements OrderRepositoryInterface
         );
 
         return ['message' => $message, 'details' => $details];
+    }
+
+    /**
+     * Validate and group manufacturing order items by their supplying manufacturing branch
+     * using DefaultManufacturingStoreService as the single source of truth.
+     *
+     * @return array<int, array{branch: Branch, items: array<int, array>}>
+     */
+    private function groupManufacturingOrderDetails(array $allOrderDetails, User $user): array
+    {
+        $service = app(DefaultManufacturingStoreService::class);
+        $productIds = collect($allOrderDetails)->pluck('product_id')->filter()->unique()->values()->all();
+        $products = Product::with('category')->whereIn('id', $productIds)->get()->keyBy('id');
+
+        $groups = [];
+
+        foreach ($allOrderDetails as $item) {
+            $product = $products->get($item['product_id']);
+
+            if (! $product) {
+                continue;
+            }
+
+            if ($service->isProductForbiddenForUser($user, $product)) {
+                throw new Exception("You cannot request the product ({$product->name}-{$product->id}) because it belongs to a manufacturing category assigned to your own branch.");
+            }
+
+            $supplyingBranch = $service->getExplicitManufacturingBranchForProduct($product);
+
+            if (! $supplyingBranch) {
+                continue;
+            }
+
+            if (! isset($groups[$supplyingBranch->id])) {
+                $groups[$supplyingBranch->id] = [
+                    'branch' => $supplyingBranch,
+                    'items'  => [],
+                ];
+            }
+
+            $groups[$supplyingBranch->id]['items'][] = $item;
+        }
+
+        return $groups;
     }
 
     /**

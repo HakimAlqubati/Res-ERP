@@ -265,15 +265,36 @@ class User extends Authenticatable implements FilamentUser, Auditable
     }
 
     /**
-     * جلب الفئات المخصصة من الفرع التصنيعي للمستخدم
+     * جلب معرفات جميع الفروع التصنيعية (المطابخ المركزية) المرتبطة بالمستخدم — الأساسي والإضافية
+     *
+     * @return array<int>
+     */
+    public function getCentralKitchenBranchIds(): array
+    {
+        $ids = [];
+
+        if ($this->branch?->is_kitchen) {
+            $ids[] = (int) $this->branch->id;
+        }
+
+        $extraKitchenIds = $this->branches()
+            ->withoutGlobalScopes()
+            ->whereNull('branches.deleted_at')
+            ->where('branches.type', Branch::TYPE_CENTRAL_KITCHEN)
+            ->pluck('branches.id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        return array_values(array_unique(array_merge($ids, $extraKitchenIds)));
+    }
+
+    /**
+     * جلب الفئات التصنيعية المخصصة للفروع التصنيعية للمستخدم عبر مصدر الحقيقة الموحّد
      */
     public function getCentralKitchenCategories(): array
     {
-        $kitchenBranch = $this->getCentralKitchenBranch();
-        if (!$kitchenBranch) {
-            return [];
-        }
-        return $kitchenBranch->categories()->pluck('category_id')->toArray();
+        return app(\App\Services\DefaultManufacturingStoreService::class)
+            ->getAssignedManufacturingCategoryIdsForBranches($this->getCentralKitchenBranchIds());
     }
 
     /**
