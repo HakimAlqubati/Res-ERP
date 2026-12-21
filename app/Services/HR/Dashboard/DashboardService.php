@@ -26,6 +26,14 @@ class DashboardService
      */
     public function getPendingCounts(DashboardFilterDTO $dto): array
     {
+        return array_merge($this->getRequestCounts($dto), $this->getAttendanceAlertCounts($dto));
+    }
+
+    /**
+     * Missing checkouts and today's absents (heavy, safe to cache)
+     */
+    public function getAttendanceAlertCounts(DashboardFilterDTO $dto): array
+    {
         $baseDate = $dto->dateTime ? $dto->dateTime->clone() : Carbon::now();
         $startOfMonth = $baseDate->clone()->startOfMonth()->toDateString();
         $yesterday = $baseDate->clone()->subDay()->toDateString();
@@ -42,6 +50,17 @@ class DashboardService
                 ->count();
         }
 
+        return [
+            'missing_checkouts_count' => $missingCheckoutsCount,
+            'absents_count'           => $this->getTodayAbsentsCount($dto),
+        ];
+    }
+
+    /**
+     * Pending requests counts (light, always live)
+     */
+    public function getRequestCounts(DashboardFilterDTO $dto): array
+    {
         // Applications
         $appQuery = EmployeeApplicationV2::where('status', EmployeeApplicationV2::STATUS_PENDING)
             ->forBranchManager()
@@ -114,8 +133,6 @@ class DashboardService
             'pending_terminations' => $pendingTerminationsCount,
             'pending_rewards'      => $pendingRewardsCount,
             'pending_penalties'    => $pendingPenaltiesCount,
-            'missing_checkouts_count' => $missingCheckoutsCount,
-            'absents_count'           => $this->getTodayAbsentsCount($dto),
         ];
     }
 
