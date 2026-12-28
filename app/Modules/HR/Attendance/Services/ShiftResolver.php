@@ -20,6 +20,8 @@ use Illuminate\Support\Collection;
  */
 class ShiftResolver implements ShiftResolverInterface
 {
+    private const MAX_OPEN_CHECKIN_HOURS = 24;
+
     public function __construct(
         private AttendanceConfig $config
     ) {}
@@ -50,7 +52,7 @@ class ShiftResolver implements ShiftResolverInterface
         if ($matchingShifts->isEmpty()) {
             // Fallback: البحث عن بصمة دخول مفتوحة في ورديات الأيام القريبة
             if ($repository) {
-                return $this->resolveFromOpenCheckIn($candidates, $employee, $repository, $time);
+                return $this->resolveFromOpenCheckIn($candidates, $employee, $repository, $time, $periodId);
             }
             return null;
         }
@@ -119,36 +121,213 @@ class ShiftResolver implements ShiftResolverInterface
 
     /**
      * Fallback: البحث عن بصمة دخول مفتوحة في الورديات المرشحة
-     * 
+     *
      * يُستخدم عندما لا يجد النظام أي وردية مطابقة للنافذة الزمنية،
-     * لكن الموظف لديه بصمة دخول مفتوحة في وردية قريبة
+     * لكن الموظف لديه بصمة دخول مفتوحة مؤهلة زمنياً في وردية قريبة
      */
     private function resolveFromOpenCheckIn(
         Collection $candidates,
         Employee $employee,
         AttendanceRepositoryInterface $repository,
-        Carbon $time
+        Carbon $time,
+        ?int $periodId = null
     ): ?ShiftInfoDTO {
-        foreach ($candidates as $candidate) {
+        $candidatesWithBounds = $this->attachBoundsToCandidates($candidates);
+        $eligibleOpenCheckIns = $this->collectEligibleOpenCheckIns(
+            $candidatesWithBounds,
+            $employee,
+            $repository,
+            $time,
+            $periodId
+        );
+
+        if ($eligibleOpenCheckIns->isEmpty()) {
+            return null;
+        }
+
+        $latest = $eligibleOpenCheckIns
+            ->sort(fn(array $a, array $b) => $this->compareOpenCheckIns($a, $b))
+            ->first();
+
+        return $this->createShiftDTO([
+            'candidate' => $latest['candidate'],
+            'bounds' => $latest['bounds'],
+        ]);
+    }
+
+    /**
+     * إرفاق الحدود الزمنية لكل وردية مرشحة
+     */
+    private function attachBoundsToCandidates(Collection $candidates): Collection
+    {
+        return $candidates->map(fn(array $candidate) => [
+            'candidate' => $candidate,
+            'bounds' => $this->calculateBounds($candidate['period'], $candidate['date']),
+        ]);
+    }
+
+    /**
+     * جمع جميع البصمات المفتوحة المؤهلة زمنياً من الورديات المرشحة
+     */
+    private function collectEligibleOpenCheckIns(
+        Collection $candidatesWithBounds,
+        Employee $employee,
+        AttendanceRepositoryInterface $repository,
+        Carbon $time,
+        ?int $periodId = null
+    ): Collection {
+        $eligible = collect();
+        $checkedKeys = [];
+
+        foreach ($candidatesWithBounds as $item) {
+            $candidate = $item['candidate'];
             $period = $candidate['period'];
             $date = $candidate['date'];
 
-            $openCheckIn = $repository->findOpenCheckIn(
-                $employee->id,
-                $period->id,
-                $date
-            );
+            if ($periodId !== null && (int) $period->id !== $periodId) {
+                continue;
+            }
 
-            if ($openCheckIn) {
-                $bounds = $this->calculateBounds($period, $date);
-                return $this->createShiftDTO([
-                    'candidate' => $candidate,
-                    'bounds' => $bounds,
-                ]);
+            $key = "{$period->id}_{$date}";
+            if (isset($checkedKeys[$key])) {
+                continue;
+            }
+            $checkedKeys[$key] = true;
+
+            $openCheckIn = $repository->findOpenCheckIn($employee->id, $period->id, $date);
+
+            if (!$openCheckIn) {
+                continue;
+            }
+
+            $checkInTime = $this->resolveCheckInTime($openCheckIn, $date, $item['bounds']);
+
+            if (!$this->isEligibleOpenCheckIn($period, $checkInTime, $item['bounds'], $candidatesWithBounds, $time)) {
+                continue;
+            }
+
+            $eligible->push([
+                'candidate' => $candidate,
+                'bounds' => $item['bounds'],
+                'checkIn' => $openCheckIn,
+                'checkInTime' => $checkInTime,
+            ]);
+        }
+
+        return $eligible;
+    }
+
+    /**
+     * استخراج الوقت الفعلي لبصمة الدخول المفتوحة
+     */
+    private function resolveCheckInTime(Attendance $openCheckIn, string $fallbackDate, array $bounds): Carbon
+    {
+        $hasRealDate = !empty($openCheckIn->real_check_date);
+        $dateValue = $hasRealDate
+            ? $openCheckIn->real_check_date
+            : ($openCheckIn->check_date ?: $fallbackDate);
+
+        $dateString = $dateValue instanceof \DateTimeInterface
+            ? $dateValue->format('Y-m-d')
+            : Carbon::parse((string) $dateValue)->toDateString();
+        $timeString = $openCheckIn->check_time ?: '00:00:00';
+
+        $parsed = Carbon::parse("{$dateString} {$timeString}");
+
+        // معالجة احتياطية للورديات العابرة لمنتصف الليل في حال غياب real_check_date
+        if (!$hasRealDate) {
+            if (
+                $parsed->lt($bounds['windowStart'])
+                && $parsed->copy()->addDay()->betweenIncluded($bounds['windowStart'], $bounds['windowEnd'])
+            ) {
+                $parsed->addDay();
+            } elseif (
+                $parsed->gt($bounds['windowEnd'])
+                && $parsed->copy()->subDay()->betweenIncluded($bounds['windowStart'], $bounds['windowEnd'])
+            ) {
+                $parsed->subDay();
             }
         }
 
-        return null;
+        return $parsed;
+    }
+
+    /**
+     * التحقق من الأهلية الزمنية لبصمة الدخول المفتوحة
+     */
+    private function isEligibleOpenCheckIn(
+        WorkPeriod $period,
+        Carbon $checkInTime,
+        array $bounds,
+        Collection $candidatesWithBounds,
+        Carbon $time
+    ): bool {
+        // 1. استبعاد البصمات المستقبلية (وقتها الفعلي بعد وقت البصمة الحالية)
+        if ($checkInTime->gt($time)) {
+            return false;
+        }
+
+        // 2. قيود الحماية تطبق فقط على الورديات التي تبدأ وتنتهي في نفس اليوم
+        // لضمان عدم التأثير على الورديات الليلية أو أي نوع وردية آخر
+        if (!$this->isSameDayShift($period, $bounds)) {
+            return true;
+        }
+
+        // استبعاد البصمات التي تجاوزت الحد المنطقي (24 ساعة)
+        if ($time->gt($checkInTime->copy()->addHours(self::MAX_OPEN_CHECKIN_HOURS))) {
+            return false;
+        }
+
+        // استبعاد البصمات التي بدأت بعدها دورة جديدة لنفس الوردية
+        if ($this->hasSubsequentSameShiftStarted((int) $period->id, $bounds, $candidatesWithBounds, $time)) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * التحقق مما إذا كانت الوردية تبدأ وتنتهي في نفس اليوم
+     */
+    private function isSameDayShift(WorkPeriod $period, array $bounds): bool
+    {
+        return !$period->day_and_night && $bounds['start']->isSameDay($bounds['end']);
+    }
+
+    /**
+     * التحقق مما إذا كانت هناك دورة تالية لنفس الوردية قد بدأت بالفعل قبل أو عند وقت البصمة
+     */
+    private function hasSubsequentSameShiftStarted(
+        int $periodId,
+        array $currentBounds,
+        Collection $candidatesWithBounds,
+        Carbon $time
+    ): bool {
+        return $candidatesWithBounds->contains(function (array $other) use ($periodId, $currentBounds, $time) {
+            if ((int) $other['candidate']['period']->id !== $periodId) {
+                return false;
+            }
+
+            $otherStart = $other['bounds']['start'];
+
+            return $otherStart->gt($currentBounds['start'])
+                && $otherStart->gte($currentBounds['end'])
+                && $otherStart->lte($time);
+        });
+    }
+
+    /**
+     * مقارنة بصمتين مفتوحتين لاختيار الأحدث زمنياً
+     */
+    private function compareOpenCheckIns(array $a, array $b): int
+    {
+        $timeComparison = $b['checkInTime']->getTimestamp() <=> $a['checkInTime']->getTimestamp();
+
+        if ($timeComparison !== 0) {
+            return $timeComparison;
+        }
+
+        return ($b['checkIn']->id ?? 0) <=> ($a['checkIn']->id ?? 0);
     }
 
     /**
