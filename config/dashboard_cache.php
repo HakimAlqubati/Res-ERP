@@ -4,8 +4,8 @@ return [
 
     'enabled' => env('DASHBOARD_CACHE_ENABLED', true),
 
-    // How often the cron job rebuilds dashboards (1 to 23).
-    'every_hours' => (int) env('DASHBOARD_CACHE_EVERY_HOURS', 2),
+    // Cache lifetime in hours.
+    'ttl_hours' => (int) env('DASHBOARD_CACHE_TTL_HOURS', 24),
 
     // Each class must implement App\Support\DashboardCache\WarmableDashboard
     'dashboards' => [

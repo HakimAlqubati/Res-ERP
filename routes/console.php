@@ -39,9 +39,10 @@ Schedule::command(SuspendOverdueTenantsCommand::class)
     ->timezone(config('app.schedule_timezone', config('app.timezone')))
     ->withoutOverlapping();
 
-// Schedule::command('dashboards:warm-cache')
-//     ->cron('0 */' . \App\Support\DashboardCache\DashboardCache::everyHours() . ' * * *')
-//     ->withoutOverlapping(60);
+Schedule::command('dashboards:warm-cache')
+    ->dailyAt('03:55')
+    ->timezone('Asia/Kuala_Lumpur')
+    ->withoutOverlapping(60);
 
 // Task monitoring, keep this line last
 \App\Services\Monitoring\ScheduledTaskMonitor::attach(app(\Illuminate\Console\Scheduling\Schedule::class));

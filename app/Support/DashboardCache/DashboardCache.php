@@ -41,15 +41,9 @@ class DashboardCache
         return array_map(fn ($class) => app($class), config('dashboard_cache.dashboards', []));
     }
 
-    public static function everyHours(): int
-    {
-        return max(1, min(23, (int) config('dashboard_cache.every_hours', 2)));
-    }
-
     public static function ttl(): int
     {
-        // Lives a bit longer than the refresh interval, so it never expires between runs.
-        return (self::everyHours() * 60 + 30) * 60;
+        return max(1, (int) config('dashboard_cache.ttl_hours', 24)) * 3600;
     }
 
     private static function key(WarmableDashboard $dashboard, array $params): string
