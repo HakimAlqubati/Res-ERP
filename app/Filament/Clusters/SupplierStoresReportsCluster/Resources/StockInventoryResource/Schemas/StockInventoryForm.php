@@ -7,7 +7,9 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\Store;
 use App\Services\Inventory\InventoryBalanceService;
+use App\Services\Inventory\StockInventory\StockInventoryDraftStore;
 use App\Services\Stock\StockInventory\InventoryProductCacheService;
+use Illuminate\Support\Str;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Hidden;
@@ -26,23 +28,38 @@ use Filament\Schemas\Components\View;
 
 class StockInventoryForm
 {
+    /** @var array<string, string> */
+    private static array $productLabelCache = [];
 
     public static function configure(Schema $schema): Schema
     {
         $operaion = $schema->getOperation();
 
+        $resolveDraftKey = function (callable $get, callable $set): string {
+            $draftKey = (string) ($get('draft_key') ?? '');
+            if ($draftKey === '') {
+                $draftKey = (string) Str::uuid();
+                $set('draft_key', $draftKey);
+            }
+
+            return $draftKey;
+        };
+
         /**
          * 🔁 تحميل صفحة واحدة فقط إلى page_details (مع كاش وحدات EAGER).
-         * - يحفظ الصفحة الحالية قبل التنقل.
+         * - يحفظ الصفحة الحالية قبل التنقل في StockInventoryDraftStore.
          * - إذا كانت الصفحة المطلوبة مُحمَّلة سابقاً، يعرضها كما هي بدون إعادة بناء.
          * - خلاف ذلك يبني صفوف الصفحة من الـ pool مع ملء الكاش.
          */
-        $loadPage = function (callable $get, callable $set, int $targetPage) {
-            $pool        = (array) ($get('product_ids_pool') ?? []);
-            $perPage     = max(1, (int) ($get('per_page') ?? 20));
-            $storeId     = (int) ($get('store_id'));
-            $pagesCache  = (array) ($get('details_pages') ?? []);
-            $currentPage = (int) ($get('current_page') ?? 1);
+        $loadPage = function (callable $get, callable $set, int $targetPage) use ($resolveDraftKey) {
+            $draftKey       = $resolveDraftKey($get, $set);
+            $draftStore     = app(StockInventoryDraftStore::class);
+            $draft          = $draftStore->get($draftKey);
+            $pool           = (array) ($draft['pool'] ?? []);
+            $pagesCache     = (array) ($draft['pages'] ?? []);
+            $perPage        = max(1, (int) ($get('per_page') ?? 20));
+            $storeId        = (int) ($get('store_id'));
+            $currentPage    = (int) ($get('current_page') ?? 1);
             $unitPreference = $get('unit_size_preference') ?? 'largest';
 
             // لا شيء لعرضه
@@ -69,7 +86,7 @@ class StockInventoryForm
 
             // إذا الصفحة المطلوبة موجودة بالكاش، استخدمها مباشرة
             if (! empty($pagesCache[$targetPage])) {
-                $set('details_pages', $pagesCache);
+                $draftStore->putPages($draftKey, $pagesCache);
                 $set('page_details', $pagesCache[$targetPage]);
                 $set('current_page', $targetPage);
                 $set('total_pages', $totalPages);
@@ -81,10 +98,10 @@ class StockInventoryForm
             $slice  = array_slice($pool, $offset, $perPage);
             if (empty($slice)) {
                 // لا توجد عناصر في هذه الصفحة (قد يحدث إن قلّ حجم الـpool)
+                $draftStore->putPages($draftKey, $pagesCache);
                 $set('page_details', []);
                 $set('current_page', $targetPage);
                 $set('total_pages', $totalPages);
-                $set('details_pages', $pagesCache);
                 return;
             }
 
@@ -92,6 +109,15 @@ class StockInventoryForm
 
             $products = Product::with(['supplyOutUnitPrices.unit'])
                 ->whereIn('id', $slice)->get();
+
+            $tenantId = \Spatie\Multitenancy\Models\Tenant::current()?->id ?? 'central';
+            if (count(self::$productLabelCache) > 2000) {
+                self::$productLabelCache = [];
+            }
+
+            foreach ($products as $product) {
+                self::$productLabelCache["{$tenantId}:{$product->id}"] = "{$product->code} - {$product->name}";
+            }
 
             $inventoryDate = $get('inventory_date') ?: now()->toDateString();
             $unitBalancesByProduct = app(InventoryBalanceService::class)
@@ -124,10 +150,10 @@ class StockInventoryForm
                 ];
             })->values()->all();
 
-            // خزّن الصفحة وابنِ الحالة
+            // خزّن الصفحة في السيرفر وابنِ الحالة الخفيفة
             $pagesCache[$targetPage] = $rows;
+            $draftStore->putPages($draftKey, $pagesCache);
 
-            $set('details_pages', $pagesCache);
             $set('page_details', $rows);
             $set('current_page', $targetPage);
             $set('total_pages', $totalPages);
@@ -149,23 +175,28 @@ class StockInventoryForm
         /**
          * ♻️ تحديث أرصدة جميع الصفحات عند تغيير المخزن أو تاريخ الجرد مع الحفاظ على تعديلات المستخدم.
          */
-        $refreshLoadedPages = function (callable $get, callable $set) {
+        $refreshLoadedPages = function (callable $get, callable $set) use ($resolveDraftKey) {
             $storeId = (int) $get('store_id');
             if (! $storeId) {
                 return;
             }
 
             $inventoryDate = $get('inventory_date') ?: now()->toDateString();
-            $pagesCache    = (array) ($get('details_pages') ?? []);
+            $draftKey      = $resolveDraftKey($get, $set);
+            $draftStore    = app(StockInventoryDraftStore::class);
+            $pagesCache    = $draftStore->getAllPages($draftKey);
             $current       = (array) ($get('page_details') ?? []);
             $currentPage   = (int)   ($get('current_page') ?? 1);
 
             // احفظ الصفحة الحالية أولاً
             if (! empty($current)) {
                 $pagesCache[$currentPage] = $current;
+            } else {
+                unset($pagesCache[$currentPage]);
             }
 
             if (empty($pagesCache)) {
+                $draftStore->putPages($draftKey, $pagesCache);
                 return;
             }
 
@@ -221,7 +252,7 @@ class StockInventoryForm
             }
 
             // أعِد تحميل الصفحة الحالية من الكاش بعد التحديث
-            $set('details_pages', $pagesCache);
+            $draftStore->putPages($draftKey, $pagesCache);
             $set('page_details', $pagesCache[$currentPage] ?? []);
         };
 
@@ -229,10 +260,18 @@ class StockInventoryForm
          * 🔢 مولّد خيارات الصفحات [1 => '1', 2 => '2', ...]
          */
         $buildPageOptions = function (callable $get) {
-            $pool    = (array) ($get('product_ids_pool') ?? []);
-            $perPage = max(1, (int) ($get('per_page') ?? 20));
-            $pages   = (int) ceil((count($pool) ?: 0) / $perPage);
-            if ($pages < 1) $pages = 1;
+            $pages = (int) ($get('total_pages') ?? 0);
+            if ($pages < 1) {
+                $draftKey = (string) ($get('draft_key') ?? '');
+                if ($draftKey !== '') {
+                    $pool    = app(StockInventoryDraftStore::class)->getPool($draftKey);
+                    $perPage = max(1, (int) ($get('per_page') ?? 20));
+                    $pages   = (int) ceil((count($pool) ?: 0) / $perPage);
+                }
+            }
+            if ($pages < 1) {
+                $pages = 1;
+            }
             return collect(range(1, $pages))->mapWithKeys(fn($i) => [$i => (string) $i])->toArray();
         };
 
@@ -274,35 +313,13 @@ class StockInventoryForm
                                     ->required()
                                     ->label('Responsible'),
 
-                                // 🆕 مخزن عناصر وتقسيم صفحات
-                                Hidden::make('product_ids_pool')->default([])->dehydrated(false),
-                                Hidden::make('details_pages')->default([])->dehydrated(false), // [page => rows[]]
+                                // 🆕 مفتاح مسودة الجرد في السيرفر (بدلاً من تخزين كل الصفحات في Livewire Snapshot)
+                                Hidden::make('draft_key')
+                                    ->default(fn () => (string) Str::uuid())
+                                    ->dehydrated(false),
                                 Hidden::make('current_page')->default(1)->dehydrated(false),
                                 Hidden::make('total_pages')->default(0)->dehydrated(false),
                                 Hidden::make('per_page')->default(20)->dehydrated(false),
-
-                                // حقل details النهائي (يُرسل للعلاقة عند الحفظ)
-                                Hidden::make('_details_payload')
-                                    ->dehydrateStateUsing(function (callable $get) {
-                                        // جمع كل الصفحات
-                                        $page  = (int) ($get('current_page') ?? 1);
-                                        $pages = (array) ($get('details_pages') ?? []);
-                                        $pages[$page] = (array) ($get('page_details') ?? []);
-
-                                        ksort($pages);
-
-                                        $merged = [];
-                                        foreach ($pages as $rows) {
-                                            foreach ((array) $rows as $row) {
-                                                // نظّف حقول الواجهة قبل الإرسال
-                                                unset($row['rowInventoryCache'], $row['rowUnitsCache']);
-                                                $merged[] = $row;
-                                            }
-                                        }
-                                        return $merged;
-                                    })
-                                    ->dehydrated() // مهم
-                                    ->visible(false),
 
                                 // اختيار التصنيف يُجهّز المسبح ويحسب الصفحات ويحمّل الصفحة 1
                                 $operaion == 'create'
@@ -365,12 +382,13 @@ class StockInventoryForm
                                 ->default(20)
                                 ->dehydrated(false)
                                 ->reactive()
-                                ->afterStateUpdated(function (callable $get, callable $set, $state) use ($loadPage) {
+                                ->afterStateUpdated(function (callable $get, callable $set, $state) use ($loadPage, $resolveDraftKey) {
                                     $state = (int) $state ?: 20;
                                     $set('per_page', $state);
 
                                     // أعد حساب عدد الصفحات واذهب للصفحة 1
-                                    $pool       = (array) ($get('product_ids_pool') ?? []);
+                                    $draftKey   = $resolveDraftKey($get, $set);
+                                    $pool       = app(StockInventoryDraftStore::class)->getPool($draftKey);
                                     $totalPages = (int) ceil((count($pool) ?: 0) / max(1, $state));
                                     $set('total_pages', $totalPages);
                                     $loadPage($get, $set, 1);
@@ -416,7 +434,7 @@ class StockInventoryForm
                                 ->visible(fn(callable $get) => (int) ($get('total_pages') ?? 0) > 1),
                         ]),
 
-                        // ✅ Repeater للعرض فقط (بدون علاقة)، نكتب ناتجه في hidden(details)
+                        // ✅ Repeater للعرض فقط (بدون علاقة)، تُحفظ الصفحات الأخرى في StockInventoryDraftStore
                         Repeater::make('page_details')
                             ->statePath('page_details')
                             ->dehydrated(false) // لا يرفع حالته مباشرة
@@ -425,13 +443,6 @@ class StockInventoryForm
                             ->maxItems(30)
                             ->collapsed(fn(): bool => $operaion === 'edit')
                             ->label('Inventory Details')
-                            // ✅ عندما يتغير محتوى الصفحة الحالية، خزّنه داخل details_pages[current_page]
-                            ->afterStateUpdated(function ($state, callable $get, callable $set) {
-                                $page  = (int) ($get('current_page') ?? 1);
-                                $pages = (array) ($get('details_pages') ?? []);
-                                $pages[$page] = (array) $state;
-                                $set('details_pages', $pages);
-                            })
                             ->table([
 
                                 TableColumn::make(__('Product'))->width('24rem'),
@@ -463,9 +474,30 @@ class StockInventoryForm
                                             ])
                                             ->toArray();
                                     })
-                                    ->getOptionLabelUsing(
-                                        fn($value) => Product::find($value)?->code . ' - ' . Product::find($value)?->name
-                                    )
+                                    ->getOptionLabelUsing(function ($value): ?string {
+                                        if (! $value) {
+                                            return null;
+                                        }
+
+                                        $id = (int) $value;
+                                        $tenantId = \Spatie\Multitenancy\Models\Tenant::current()?->id ?? 'central';
+                                        $cacheKey = "{$tenantId}:{$id}";
+
+                                        if (isset(self::$productLabelCache[$cacheKey])) {
+                                            return self::$productLabelCache[$cacheKey];
+                                        }
+
+                                        $product = Product::select(['id', 'code', 'name'])->find($id);
+                                        if (! $product) {
+                                            return null;
+                                        }
+
+                                        if (count(self::$productLabelCache) > 2000) {
+                                            self::$productLabelCache = [];
+                                        }
+
+                                        return self::$productLabelCache[$cacheKey] = "{$product->code} - {$product->name}";
+                                    })
                                     ->reactive()
                                     ->afterStateUpdated(function (callable $set, callable $get, $state) {
                                         if (! $state) {
@@ -511,7 +543,6 @@ class StockInventoryForm
                                         return $product->supplyOutUnitPrices
                                             ->pluck('unit.name', 'unit_id')?->toArray() ?? [];
                                     })
-                                    ->reactive()
                                     ->placeholder('Select a Unit')
                                     ->extraAttributes(fn($get) => [
                                         'wire:key' => 'unit_id_' . ($get('product_id') ?? 'empty'),
@@ -557,7 +588,6 @@ class StockInventoryForm
 
                                 TextInput::make('physical_quantity')
                                     ->numeric()
-                                    ->reactive()
                                     ->prefixIcon('heroicon-o-pencil-square')
                                     ->prefixIconColor('danger')
                                     ->afterStateUpdatedJs(<<<'JS'
@@ -605,9 +635,14 @@ class StockInventoryForm
                 ->pluck('id')
                 ->toArray();
 
-            // صفّر كل شيء وابدأ من الصفحة 1
-            $set('product_ids_pool', $ids);
-            $set('details_pages', []);
+            // صفّر المسودة في السيرفر وابدأ من الصفحة 1
+            $draftKey = (string) ($get('draft_key') ?? '');
+            if ($draftKey === '') {
+                $draftKey = (string) Str::uuid();
+                $set('draft_key', $draftKey);
+            }
+
+            app(StockInventoryDraftStore::class)->putPool($draftKey, $ids);
             $set('current_page', 1);
             $set('page_details', []);
 

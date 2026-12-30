@@ -6,6 +6,7 @@ use App\Filament\Clusters\SupplierStoresReportsCluster\Resources\StockInventoryR
 use App\Models\Product;
 use App\Models\UnitPrice;
 use App\Services\Inventory\InventoryBalanceService;
+use App\Services\Inventory\StockInventory\StockInventoryDraftStore;
 use Filament\Actions;
 use Filament\Facades\Filament;
 use Filament\Resources\Pages\CreateRecord;
@@ -98,6 +99,11 @@ class CreateStockInventory extends CreateRecord
             }
         }
 
+        $draftKey = (string) ($this->data['draft_key'] ?? '');
+        if ($draftKey !== '') {
+            app(StockInventoryDraftStore::class)->forget($draftKey);
+        }
+
         return $record;
     }
     protected function getRedirectUrl(): string
@@ -107,15 +113,20 @@ class CreateStockInventory extends CreateRecord
 
     protected function mutateFormDataBeforeCreate(array $data): array
     {
-        // جمع كل الصفحات من الكاش
-        $pages       = (array) ($this->data['details_pages'] ?? []);
+        // جمع كل الصفحات من StockInventoryDraftStore
+        $draftKey    = (string) ($this->data['draft_key'] ?? '');
+        $pages       = $draftKey !== ''
+            ? app(StockInventoryDraftStore::class)->getAllPages($draftKey)
+            : [];
         $currentPage = (int) ($this->data['current_page'] ?? 1);
         $pageDetails = (array) ($this->data['page_details'] ?? []);
 
         // ✅ دمج الصفحة الحالية في الـ cache قبل الحفظ
         // هذا يضمن حفظ التعديلات على physical_quantity حتى لو لم يتنقل المستخدم بين الصفحات
-        if (!empty($pageDetails)) {
+        if (! empty($pageDetails)) {
             $pages[$currentPage] = $pageDetails;
+        } else {
+            unset($pages[$currentPage]);
         }
 
         // ترتيب الصفحات ودمجها

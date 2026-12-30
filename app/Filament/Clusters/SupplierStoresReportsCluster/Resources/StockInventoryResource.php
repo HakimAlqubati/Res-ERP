@@ -24,6 +24,7 @@ use Filament\Support\Colors\Color;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Cache;
 
 class StockInventoryResource extends Resource
 {
@@ -108,9 +109,14 @@ class StockInventoryResource extends Resource
         return $query;
     }
 
+    public static function getNavigationBadgeCacheKey(): string
+    {
+        return 'stock_inventories_nav_badge:' . (\Spatie\Multitenancy\Models\Tenant::current()?->id ?? 'central');
+    }
+
     public static function getNavigationBadge(): ?string
     {
-        return static::getModel()::count();
+        return Cache::remember(static::getNavigationBadgeCacheKey(), 60, fn () => (string) static::getModel()::count());
     }
 
     public static function getDifference($remaningQty, $physicalQty)

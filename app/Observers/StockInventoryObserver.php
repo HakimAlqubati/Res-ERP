@@ -2,9 +2,11 @@
 
 namespace App\Observers;
 
+use App\Filament\Clusters\SupplierStoresReportsCluster\Resources\StockInventoryResource;
 use App\Models\StockInventory;
 use App\Services\Financial\ClosingStockCalculationService;
 use App\Validators\Inventory\StockInventoryCreationValidator;
+use Illuminate\Support\Facades\Cache;
 
 class StockInventoryObserver
 {
@@ -25,6 +27,30 @@ class StockInventoryObserver
     public function creating(StockInventory $stockInventory): void
     {
         StockInventoryCreationValidator::validate($stockInventory);
+    }
+
+    /**
+     * Handle the StockInventory "created" event.
+     */
+    public function created(StockInventory $stockInventory): void
+    {
+        Cache::forget(StockInventoryResource::getNavigationBadgeCacheKey());
+    }
+
+    /**
+     * Handle the StockInventory "deleted" event.
+     */
+    public function deleted(StockInventory $stockInventory): void
+    {
+        Cache::forget(StockInventoryResource::getNavigationBadgeCacheKey());
+    }
+
+    /**
+     * Handle the StockInventory "restored" event.
+     */
+    public function restored(StockInventory $stockInventory): void
+    {
+        Cache::forget(StockInventoryResource::getNavigationBadgeCacheKey());
     }
 
     /**
