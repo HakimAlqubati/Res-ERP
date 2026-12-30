@@ -73,7 +73,31 @@ class CreateStockInventory extends CreateRecord
 
         $record->save();
 
-        $record->details()->createMany($data['details']);
+        if (! empty($data['details'])) {
+            $now = now();
+            $rows = [];
+            foreach ($data['details'] as $detail) {
+                $systemQty = (float) ($detail['system_quantity'] ?? 0);
+                $physicalQty = (float) ($detail['physical_quantity'] ?? 0);
+                $rows[] = [
+                    'stock_inventory_id' => $record->id,
+                    'product_id'         => $detail['product_id'],
+                    'unit_id'            => $detail['unit_id'],
+                    'system_quantity'    => $systemQty,
+                    'physical_quantity'  => $physicalQty,
+                    'difference'         => $detail['difference'] ?? ($physicalQty - $systemQty),
+                    'package_size'       => $detail['package_size'] ?? 0,
+                    'is_adjustmented'    => (bool) ($detail['is_adjustmented'] ?? false),
+                    'created_at'         => $now,
+                    'updated_at'         => $now,
+                ];
+            }
+
+            foreach (array_chunk($rows, 500) as $chunk) {
+                \App\Models\StockInventoryDetail::insert($chunk);
+            }
+        }
+
         return $record;
     }
     protected function getRedirectUrl(): string

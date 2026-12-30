@@ -59,28 +59,45 @@ class UpdateStockInventoryRequest extends FormRequest
 
             $details = $this->input('details', []);
             $balanceService = app(InventoryBalanceService::class);
-            $productIds = array_column($details, 'product_id');
+            $productIds = array_values(array_unique(array_filter(array_column($details, 'product_id'))));
+            $unitIds = array_values(array_unique(array_filter(array_column($details, 'unit_id'))));
+
             $baseBalances = $balanceService->getBaseBalancesAsOfDate($storeId, $productIds, $inventoryDate);
+
+            // Preload Products, Units, and UnitPrices in 3 batch queries to avoid N+1
+            $products = \App\Models\Product::whereIn('id', $productIds)->pluck('name', 'id');
+            $units = \App\Models\Unit::whereIn('id', $unitIds)->pluck('name', 'id');
+            $unitPrices = UnitPrice::whereIn('product_id', $productIds)
+                ->whereIn('unit_id', $unitIds)
+                ->get(['product_id', 'unit_id', 'package_size']);
+
+            $pkgSizeLookup = [];
+            $unitPriceExactLookup = [];
+            foreach ($unitPrices as $up) {
+                $pairKey = $up->product_id . '_' . $up->unit_id;
+                $pkgSizeLookup[$pairKey] ??= (float) $up->package_size;
+                $unitPriceExactLookup[$pairKey . '_' . (float) $up->package_size] = true;
+            }
 
             foreach ($details as $index => $detail) {
                 if (!isset($detail['product_id'], $detail['unit_id'], $detail['system_quantity'])) {
                     continue;
                 }
 
-                // Get product and unit names
-                $product = \App\Models\Product::find($detail['product_id']);
-                $unit = \App\Models\Unit::find($detail['unit_id']);
+                $productId = (int) $detail['product_id'];
+                $unitId = (int) $detail['unit_id'];
 
-                $productName = $product?->name ?? "Product #{$detail['product_id']}";
-                $unitName = $unit?->name ?? "Unit #{$detail['unit_id']}";
+                $productName = $products->get($productId) ?? "Product #{$productId}";
+                $unitName = $units->get($unitId) ?? "Unit #{$unitId}";
 
                 // Get actual quantity from remaining_quantity in inventory_transactions as of inventory_date
+                $pairKey = $productId . '_' . $unitId;
                 $pkgSize = isset($detail['package_size'])
                     ? (float) $detail['package_size']
-                    : (float) (UnitPrice::getPackageSize((int) $detail['product_id'], (int) $detail['unit_id']) ?? 0);
+                    : ($pkgSizeLookup[$pairKey] ?? 0.0);
 
                 $actualQuantity = $balanceService->convertBaseBalanceToUnit(
-                    $baseBalances[(int) $detail['product_id']] ?? 0.0,
+                    $baseBalances[$productId] ?? 0.0,
                     $pkgSize
                 );
 
@@ -95,12 +112,8 @@ class UpdateStockInventoryRequest extends FormRequest
                 }
 
                 if (isset($detail['package_size'])) {
-                    $unitPriceExists = \App\Models\UnitPrice::where('product_id', $detail['product_id'])
-                        ->where('unit_id', $detail['unit_id'])
-                        ->where('package_size', $detail['package_size'])
-                        ->exists();
-
-                    if (!$unitPriceExists) {
+                    $exactKey = $pairKey . '_' . (float) $detail['package_size'];
+                    if (!isset($unitPriceExactLookup[$exactKey])) {
                         $validator->errors()->add(
                             "details.{$index}.unit_id",
                             "Product '{$productName}' (Unit: {$unitName}): The combination of unit and package size does not match the product's unit prices."

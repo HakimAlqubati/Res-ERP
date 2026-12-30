@@ -158,12 +158,19 @@ class StockInventoryRepository implements StockInventoryRepositoryInterface
      */
     public function createDetails(int $stockInventoryId, array $details): void
     {
+        if (empty($details)) {
+            return;
+        }
+
+        $now = now();
+        $rows = [];
+
         foreach ($details as $detail) {
             $systemQty = $detail['system_quantity'] ?? 0;
             $physicalQty = $detail['physical_quantity'];
             $difference = $physicalQty - $systemQty;
 
-            StockInventoryDetail::create([
+            $rows[] = [
                 'stock_inventory_id' => $stockInventoryId,
                 'product_id' => $detail['product_id'],
                 'unit_id' => $detail['unit_id'],
@@ -171,8 +178,14 @@ class StockInventoryRepository implements StockInventoryRepositoryInterface
                 'physical_quantity' => $physicalQty,
                 'difference' => $difference,
                 'package_size' => $detail['package_size'],
-                'is_adjustmented' => $detail['is_adjustmented'] ?? false,
-            ]);
+                'is_adjustmented' => (bool) ($detail['is_adjustmented'] ?? false),
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+        }
+
+        foreach (array_chunk($rows, 500) as $chunk) {
+            StockInventoryDetail::insert($chunk);
         }
     }
 
