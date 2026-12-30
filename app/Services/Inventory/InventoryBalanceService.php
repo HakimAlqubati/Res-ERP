@@ -101,22 +101,25 @@ class InventoryBalanceService
             ->startOfDay()
             ->toDateTimeString();
 
-        $rankedSubquery = DB::table('inventory_transactions')
-            ->select([
-                'product_id',
-                'remaining_quantity',
-                'package_size',
-                DB::raw('ROW_NUMBER() OVER (PARTITION BY product_id ORDER BY movement_date DESC, id DESC) as rn'),
-            ])
-            ->where('store_id', $storeId)
-            ->whereIn('product_id', $ids)
-            ->whereNull('deleted_at')
-            ->where('movement_date', '<', $nextDayStart);
+        $sql = "
+            SELECT
+                p.product_id,
+                lt.remaining_quantity,
+                lt.package_size
+            FROM JSON_TABLE(?, '\$[*]' COLUMNS (product_id BIGINT UNSIGNED PATH '\$')) AS p
+            JOIN LATERAL (
+                SELECT remaining_quantity, package_size
+                FROM inventory_transactions
+                WHERE store_id = ?
+                  AND deleted_at IS NULL
+                  AND product_id = p.product_id
+                  AND movement_date < ?
+                ORDER BY movement_date DESC, id DESC
+                LIMIT 1
+            ) AS lt ON TRUE
+        ";
 
-        $rows = DB::query()
-            ->fromSub($rankedSubquery, 'latest_tx')
-            ->where('rn', 1)
-            ->get(['product_id', 'remaining_quantity', 'package_size']);
+        $rows = DB::select($sql, [json_encode($ids), $storeId, $nextDayStart]);
 
         $balances = array_fill_keys($ids, 0.0);
 
