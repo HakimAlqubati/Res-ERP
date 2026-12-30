@@ -18,6 +18,8 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
+use Illuminate\Support\Facades\Cache;
+use Spatie\Multitenancy\Contracts\IsTenant;
 
 class EmployeeServiceTerminationResource extends Resource
 {
@@ -83,10 +85,67 @@ class EmployeeServiceTerminationResource extends Resource
 
     public static function getNavigationBadge(): ?string
     {
-        $pendingCount = static::getEloquentQuery() 
-        ->pending()
-        ->count();
+        $pendingCount = Cache::remember(
+            static::getNavigationBadgeCacheKey(),
+            now()->addMinutes(15),
+            fn () => static::getEloquentQuery()->pending()->count()
+        );
+
         return 'Pending (' . $pendingCount . ')';
+    }
+
+    public static function getNavigationBadgeCachePrefix(): string
+    {
+        $tenantId = app(IsTenant::class)::current()?->getKey() ?? 'central';
+
+        return "tenant_{$tenantId}:employee_service_termination_pending_badge";
+    }
+
+    public static function getNavigationBadgeCacheKey(): string
+    {
+        $prefix = static::getNavigationBadgeCachePrefix();
+
+        if (auth()->check() && (isSuperAdmin() || isSystemManager() || isFinanceManager())) {
+            return "{$prefix}:all";
+        }
+
+        if (auth()->check() && isBranchManager()) {
+            $branchId = auth()->user()->branch_id ?? 'none';
+
+            return "{$prefix}:branch_{$branchId}";
+        }
+
+        if (auth()->check() && isStuff()) {
+            $employeeId = auth()->user()?->employee?->id ?? 'none';
+
+            return "{$prefix}:emp_{$employeeId}";
+        }
+
+        return "{$prefix}:all";
+    }
+
+    public static function clearNavigationBadgeCache(?EmployeeServiceTermination $record = null): void
+    {
+        $prefix = static::getNavigationBadgeCachePrefix();
+
+        Cache::forget("{$prefix}:all");
+
+        if (! $record) {
+            return;
+        }
+
+        if ($record->branch_id) {
+            Cache::forget("{$prefix}:branch_{$record->branch_id}");
+        }
+
+        $originalBranchId = $record->getOriginal('branch_id');
+        if ($originalBranchId && $originalBranchId !== $record->branch_id) {
+            Cache::forget("{$prefix}:branch_{$originalBranchId}");
+        }
+
+        if ($record->employee_id) {
+            Cache::forget("{$prefix}:emp_{$record->employee_id}");
+        }
     }
 
     

@@ -28,6 +28,7 @@ class PurchaseInvoice extends Model implements Auditable
         'attachment',
         'cancelled',
         'cancel_reason',
+        'cancelled_by',
         'payment_method_id',
         'created_by',
         'total_amount',
@@ -48,6 +49,7 @@ class PurchaseInvoice extends Model implements Auditable
 
     protected $casts = [
         'total_amount' => 'decimal:4',
+        'cancelled' => 'boolean',
     ];
     protected $appends = [
         'has_attachment',
@@ -182,12 +184,33 @@ class PurchaseInvoice extends Model implements Auditable
         return $this->creator?->name ?? null;
     }
 
-    public function hasOutboundTransactionsFromInbound(): bool
+    public function inboundTransactionIds()
     {
-        $inboundTransactionIds = InventoryTransaction::where('transactionable_type', self::class)
+        $directIds = InventoryTransaction::where('transactionable_type', self::class)
             ->where('transactionable_id', $this->id)
             ->where('movement_type', InventoryTransaction::MOVEMENT_IN)
             ->pluck('id');
+
+        $grn = $this->grn;
+        if (! $grn) {
+            return $directIds;
+        }
+
+        $grnIds = InventoryTransaction::where('transactionable_type', GoodsReceivedNote::class)
+            ->where('transactionable_id', $grn->id)
+            ->where('movement_type', InventoryTransaction::MOVEMENT_IN)
+            ->pluck('id');
+
+        return $directIds->merge($grnIds)->unique()->values();
+    }
+
+    public function hasOutboundTransactionsFromInbound(): bool
+    {
+        $inboundTransactionIds = $this->inboundTransactionIds();
+
+        if ($inboundTransactionIds->isEmpty()) {
+            return false;
+        }
 
         return InventoryTransaction::whereIn('source_transaction_id', $inboundTransactionIds)
             ->where('movement_type', InventoryTransaction::MOVEMENT_OUT)
@@ -196,13 +219,7 @@ class PurchaseInvoice extends Model implements Auditable
 
     public function getHasOutboundTransactionsAttribute(): bool
     {
-        $inboundTransactionIds = $this->inventoryTransactions()
-            ->where('movement_type', InventoryTransaction::MOVEMENT_IN)
-            ->pluck('id');
-
-        return InventoryTransaction::whereIn('source_transaction_id', $inboundTransactionIds)
-            ->where('movement_type', InventoryTransaction::MOVEMENT_OUT)
-            ->exists();
+        return $this->hasOutboundTransactionsFromInbound();
     }
 
 

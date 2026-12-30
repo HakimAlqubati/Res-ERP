@@ -16,6 +16,11 @@ class UserObserver
         //
     }
 
+    public function saving(User $user): void
+    {
+        $this->normalizeOrderPermissions($user);
+    }
+
     /**
      * Handle the User "updating" event.
      *
@@ -37,7 +42,7 @@ class UserObserver
      */
     public function updated(User $user): void
     {
-        $employee = $user->employee;
+        $employee = $user->employee()->first();
 
         if (! $employee) {
             return;
@@ -65,6 +70,9 @@ class UserObserver
         }
         if ($user->wasChanged('can_add_branch_order')) {
             $updates['can_add_branch_order'] = (bool) $user->can_add_branch_order;
+        }
+        if ($user->wasChanged('can_send_order_directly_to_store') || $user->wasChanged('can_add_branch_order')) {
+            $updates['can_send_order_directly_to_store'] = $user->canSendOrderDirectlyToStore();
         }
 
         // Always keep employee_type in sync with user_type
@@ -111,5 +119,15 @@ class UserObserver
     public function forceDeleted(User $user): void
     {
         //
+    }
+
+    /**
+     * Ensure direct-to-store permission cannot remain enabled when branch order creation is disabled.
+     */
+    private function normalizeOrderPermissions(User $user): void
+    {
+        if (! $user->can_add_branch_order) {
+            $user->can_send_order_directly_to_store = false;
+        }
     }
 }

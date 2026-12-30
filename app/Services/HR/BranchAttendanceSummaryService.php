@@ -62,10 +62,21 @@ class BranchAttendanceSummaryService
         Employee::whereIn('id', $employeeIdsInBranch)
             ->where('active', 1) 
             ->select('id', 'name','branch_id', 'employee_no', 'salary', 'join_date', 'working_days', 'working_hours', 'discount_exception_if_attendance_late', 'has_auto_weekly_leave','max_weekly_leave_days')
-            ->withSum(['overtimes as total_overtime' => function ($query) use ($year, $month) {
+            ->withSum(['overtimes as total_overtime' => function ($query) use ($year, $month, $branchId) {
                 $query->whereYear('date', $year)
                     ->whereMonth('date', $month)
-                    ->where('type', \App\Models\EmployeeOvertime::TYPE_BASED_ON_DAY);
+                    ->where('type', \App\Models\EmployeeOvertime::TYPE_BASED_ON_DAY)
+                    ->whereExists(function ($sub) use ($branchId) {
+                        $sub->selectRaw(1)
+                            ->from('hr_employee_branch_logs')
+                            ->whereColumn('hr_employee_branch_logs.employee_id', 'hr_employee_overtime.employee_id')
+                            ->where('hr_employee_branch_logs.branch_id', $branchId)
+                            ->whereRaw('DATE(hr_employee_branch_logs.start_at) <= hr_employee_overtime.date')
+                            ->where(function ($q) {
+                                $q->whereNull('hr_employee_branch_logs.end_at')
+                                  ->orWhereRaw('DATE(hr_employee_branch_logs.end_at) >= hr_employee_overtime.date');
+                            });
+                    });
             }], 'hours')
             ->withCount(['dailyOvertimes as manual_overtime_days' => function ($query) use ($year, $month, $branchId) {
                 $query->whereYear('date', $year)
@@ -75,10 +86,10 @@ class BranchAttendanceSummaryService
                             ->from('hr_employee_branch_logs')
                             ->whereColumn('hr_employee_branch_logs.employee_id', 'hr_employee_overtime.employee_id')
                             ->where('hr_employee_branch_logs.branch_id', $branchId)
-                            ->whereColumn('hr_employee_branch_logs.start_at', '<=', 'hr_employee_overtime.date')
+                            ->whereRaw('DATE(hr_employee_branch_logs.start_at) <= hr_employee_overtime.date')
                             ->where(function ($q) {
                                 $q->whereNull('hr_employee_branch_logs.end_at')
-                                  ->orWhereColumn('hr_employee_branch_logs.end_at', '>=', 'hr_employee_overtime.date');
+                                  ->orWhereRaw('DATE(hr_employee_branch_logs.end_at) >= hr_employee_overtime.date');
                             });
                     });
             }])
@@ -190,26 +201,31 @@ class BranchAttendanceSummaryService
             $branchAbsentDays = 0;
             $branchEarnedLeaves = 0;
             $branchDeductionDays = 0;
-            $totalDeductionHours = 
-            $attendanceArray['total_missing_hours']['total_hours']
-            +
-            $attendanceArray['total_early_departure_minutes']['total_hours']
-            +
-            $attendanceArray['late_hours']['totalHoursFloat']
-            ;
+            $totalDeductionHours = round(
+                ($attendanceArray['total_missing_hours']['total_hours'] ?? 0)
+                + ($attendanceArray['total_early_departure_minutes']['total_hours'] ?? 0)
+                + ($attendanceArray['late_hours']['totalHoursFloat'] ?? 0),
+                2
+            );
 
             if (isset($attendanceArray['statistics']['weekly_leave_calculation']['branches_breakdown'])) {
+                $branchDeductionHours = 0.0;
+                $matchedBranchBreakdown = false;
+
                 foreach ($attendanceArray['statistics']['weekly_leave_calculation']['branches_breakdown'] as $breakdown) {
-                   
                     if ($breakdown['branch_id'] == $branchId) {
-                        // $branchWorkedDays = $attendanceArray['statistics']['present_days'];
-                        $branchWorkedDays = $breakdown['worked_days'];
-                        $branchAbsentDays = $breakdown['absent_days'];
-                        $branchEarnedLeaves = $breakdown['earned_leave_days'];
-                        $overtimeDays = $breakdown['overtime_days'];
-                        $branchDeductionDays = $breakdown['total_deduction_days'];
-                        break;
+                        $matchedBranchBreakdown = true;
+                        $branchWorkedDays += $breakdown['worked_days'];
+                        $branchAbsentDays += $breakdown['absent_days'];
+                        $branchEarnedLeaves += $breakdown['earned_leave_days'];
+                        $overtimeDays += $breakdown['overtime_days'];
+                        $branchDeductionDays += $breakdown['total_deduction_days'];
+                        $branchDeductionHours += (float) ($breakdown['total_deduction_hours'] ?? 0);
                     }
+                }
+
+                if ($matchedBranchBreakdown) {
+                    $totalDeductionHours = round($branchDeductionHours, 2);
                 }
             }
 

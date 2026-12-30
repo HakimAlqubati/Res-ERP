@@ -100,7 +100,7 @@ class AttendanceDayProcessor
                     $periodActualSeconds = 0;
                 }
                 $lastCheckoutResource['total_actual_druation_hourly_formatted'] = $this->durationCalculator->formatFloatToHMS($periodActualSeconds / 3600);
-                $statsInjector->accumulatePeriodStats($lastCheckoutResource, $discountException);
+                $statsInjector->accumulatePeriodStats($lastCheckoutResource, $discountException, $dateStr);
             }
 
             $checkInResources = $checkInCol->map(fn($item) => (new CheckInAttendanceResource($item, $lastCheckoutResource))->toArray(request()))->all();
@@ -110,7 +110,7 @@ class AttendanceDayProcessor
             $hasOut = count($checkOutResources) > 0;
 
             if (!$discountException && $hasIn && $hasOut && isset($checkInResources[0]['status']) && $checkInResources[0]['status'] === Attendance::STATUS_LATE_ARRIVAL) {
-                $statsInjector->accumulateLateArrival((int) ($checkInResources[0]['delay_minutes'] ?? 0));
+                $statsInjector->accumulateLateArrival((int) ($checkInResources[0]['delay_minutes'] ?? 0), $dateStr);
             }
 
             $checkIn = $checkInResources;

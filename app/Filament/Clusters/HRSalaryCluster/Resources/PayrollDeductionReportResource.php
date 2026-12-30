@@ -21,6 +21,8 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 class PayrollDeductionReportResource extends Resource
 {
@@ -119,24 +121,28 @@ class PayrollDeductionReportResource extends Resource
                     ->multiple()
                     ->label(__('Deduction Type'))
                     ->options(function () {
-                        return SalaryTransaction::query()
-                            ->where(function ($q) {
-                                $q->where('operation', SalaryTransaction::OPERATION_SUB)
-                                    ->orWhere('type', SalaryTransactionType::TYPE_EMPLOYER_CONTRIBUTION);
-                            })
-                            ->where('status', SalaryTransaction::STATUS_APPROVED)
-                            ->select('type', 'sub_type', 'description')
-                            ->distinct()
-                            ->get()
-                            ->mapWithKeys(function ($tx) {
-                                $name = $tx->description ?: ucfirst(str_replace('_', ' ', $tx->sub_type ?? $tx->type));
+                        $cacheKey = 'payroll_deduction_report_types:' . md5((string) DB::connection()->getDatabaseName());
 
-                                return [$name => $name];
-                            })
-                            ->filter()
-                            ->unique()
-                            ->sort()
-                            ->toArray();
+                        return Cache::remember($cacheKey, now()->addMinutes(5), function () {
+                            return SalaryTransaction::query()
+                                ->where(function ($q) {
+                                    $q->where('operation', SalaryTransaction::OPERATION_SUB)
+                                        ->orWhere('type', SalaryTransactionType::TYPE_EMPLOYER_CONTRIBUTION->value);
+                                })
+                                ->where('status', SalaryTransaction::STATUS_APPROVED)
+                                ->select('type', 'sub_type', 'description')
+                                ->distinct()
+                                ->get()
+                                ->mapWithKeys(function ($tx) {
+                                    $name = $tx->description ?: ucfirst(str_replace('_', ' ', $tx->sub_type ?? $tx->type));
+
+                                    return [$name => $name];
+                                })
+                                ->filter()
+                                ->unique()
+                                ->sort()
+                                ->toArray();
+                        });
                     })
                     ->searchable()
                     ->placeholder(__('All')),
@@ -159,7 +165,7 @@ class PayrollDeductionReportResource extends Resource
                     ->selectablePlaceholder(false)
                     ->trueLabel('Yes')
                     ->falseLabel('No')
-                    ->default(true)
+                    ->default(false)
                     ->queries(
                         true: fn (Builder $query) => $query,
                         false: fn (Builder $query) => $query,

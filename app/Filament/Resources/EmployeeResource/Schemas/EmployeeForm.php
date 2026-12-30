@@ -33,6 +33,7 @@ use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Components\Wizard;
 use Filament\Schemas\Components\Wizard\Step;
 use Filament\Schemas\Schema;
@@ -363,9 +364,26 @@ class EmployeeForm
                                             ->extraInputAttributes(['onkeypress' => 'return event.charCode >= 48 && event.charCode <= 57'])
                                         // ->visible(fn() => Setting::getSetting('working_policy_mode') === 'custom_per_employee')
                                         ,
-                                        Toggle::make('can_add_branch_order')->columnSpan(1)
+                                        Toggle::make('can_add_branch_order')
+                                            ->columnSpan(1)
+                                            ->label(__('lang.can_add_branch_order'))
+                                            ->default(0)
+                                            ->inline(false)
+                                            ->live()
+                                            ->afterStateUpdated(function ($state, Set $set): void {
+                                                if (! $state) {
+                                                    $set('can_send_order_directly_to_store', false);
+                                                }
+                                            }),
 
-                                            ->label(__('lang.can_add_branch_order'))->default(0)->inline(false),
+                                        Toggle::make('can_send_order_directly_to_store')
+                                            ->columnSpan(1)
+                                            ->label(__('lang.can_send_order_directly_to_store'))
+                                            ->helperText(__('lang.can_send_order_directly_to_store_hint'))
+                                            ->default(0)
+                                            ->inline(false)
+                                            ->visible(fn (Get $get): bool => (bool) $get('can_add_branch_order'))
+                                            ->dehydrated(true),
 
                                         Toggle::make('allow_attendance_from_any_branch')->columnSpan(1)
                                             ->disabled(fn(): bool => isBranchManager())

@@ -242,32 +242,29 @@ class PurchaseInvoiceTable
                         // ->icon('heroicon-o-download')
                         ->color('green'),
                     Action::make('cancel')
-                        ->label('Cancel')->hidden(fn($record): bool => $record->cancelled)
+                        ->label('Cancel')
+                        ->hidden(fn(PurchaseInvoice $record): bool => (bool) $record->cancelled || isSuperVisor())
                         ->icon('heroicon-o-backspace')->button()->color(Color::Red)
                         ->schema([
                             Textarea::make('cancel_reason')->required()->label('Cancel Reason')
                         ])
-                        ->action(function ($record, $data) {
-                            try {
-                                $result = $record->handleCancellation($record, $data['cancel_reason']);
+                        ->action(function (PurchaseInvoice $record, array $data) {
+                            $result = $record->handleCancellation($record, $data['cancel_reason']);
 
-                                if ($result['status'] === 'success') {
-                                    Notification::make()
-                                        ->title('Success')
-                                        ->body($result['message'])
-                                        ->success()
-                                        ->send();
-                                } else {
-                                    Notification::make()
-                                        ->title('Error')
-                                        ->body($result['message'])
-                                        ->danger()
-                                        ->send();
-                                }
-                            } catch (Throwable $th) {
-                                throw $th;
+                            if ($result['status'] === true) {
+                                Notification::make()
+                                    ->title('Success')
+                                    ->body($result['message'])
+                                    ->success()
+                                    ->send();
+                            } else {
+                                Notification::make()
+                                    ->title('Error')
+                                    ->body($result['message'])
+                                    ->danger()
+                                    ->send();
                             }
-                        })->hidden(fn(): bool => isSuperVisor())
+                        })
                 ]),
             ])
             ->toolbarActions([

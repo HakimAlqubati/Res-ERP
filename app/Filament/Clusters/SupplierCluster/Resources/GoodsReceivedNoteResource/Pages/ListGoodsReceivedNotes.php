@@ -26,19 +26,19 @@ class ListGoodsReceivedNotes extends ListRecords
     {
         return [
             'Active' => Tab::make()
-                ->modifyQueryUsing(fn(Builder $query) => $query->where('cancelled', 0))
+                ->modifyQueryUsing(fn(Builder $query) => $query->active())
                 ->icon('heroicon-o-check-circle')
-                ->badge(GoodsReceivedNote::query()->where('cancelled', 0)->count())
+                ->badge(GoodsReceivedNote::query()->active()->count())
                 ->badgeColor('success'),
             'Rejected' => Tab::make()
-                ->modifyQueryUsing(fn(Builder $query) => $query->where('cancelled', 0)->where('status', GoodsReceivedNote::STATUS_REJECTED))
+                ->modifyQueryUsing(fn(Builder $query) => $query->rejected())
                 ->icon('heroicon-o-exclamation-circle')
-                ->badge(GoodsReceivedNote::query()->where('cancelled', 0)->where('status', GoodsReceivedNote::STATUS_REJECTED)->count())
+                ->badge(GoodsReceivedNote::query()->rejected()->count())
                 ->badgeColor('danger'),
             'Cancelled' => Tab::make()
-                ->modifyQueryUsing(fn(Builder $query) => $query->where('cancelled', 1))
+                ->modifyQueryUsing(fn(Builder $query) => $query->cancelled())
                 ->icon('heroicon-o-x-circle')
-                ->badge(GoodsReceivedNote::query()->where('cancelled', 1)->count())
+                ->badge(GoodsReceivedNote::query()->cancelled()->count())
                 ->badgeColor('danger'),
 
         ];

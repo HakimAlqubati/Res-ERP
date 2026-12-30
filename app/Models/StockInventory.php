@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Services\Financial\ClosingStockCalculationService;
+use App\Validators\Inventory\StockInventoryRollbackValidator;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -101,29 +102,7 @@ class StockInventory extends Model implements Auditable
 
     public function getLinkedOutboundTransactions()
     {
-        $adjDetailIds = StockAdjustmentDetail::withTrashed()
-            ->where('source_id', $this->id)
-            ->where('source_type', self::class)
-            ->pluck('id');
-
-        if ($adjDetailIds->isEmpty()) {
-            return collect();
-        }
-
-        $inboundTxIds = InventoryTransaction::withTrashed()
-            ->whereIn('transactionable_id', $adjDetailIds)
-            ->where('transactionable_type', StockAdjustmentDetail::class)
-            ->where('movement_type', InventoryTransaction::MOVEMENT_IN)
-            ->pluck('id');
-
-        if ($inboundTxIds->isEmpty()) {
-            return collect();
-        }
-
-        return InventoryTransaction::whereIn('source_transaction_id', $inboundTxIds)
-            ->where('movement_type', InventoryTransaction::MOVEMENT_OUT)
-            ->with(['product:id,name,code'])
-            ->get();
+        return StockInventoryRollbackValidator::getBlockingOutboundTransactions($this);
     }
 
     public function hasOutboundTransactions(): bool

@@ -85,7 +85,21 @@ trait HasNewUserForm
                         \Filament\Forms\Components\Checkbox::make('can_add_branch_order')
                             ->label(__('lang.can_add_branch_order'))
                             ->default(false)
-                            ->inline(false),
+                            ->inline(false)
+                            ->live()
+                            ->afterStateUpdated(function ($state, Set $set): void {
+                                if (! $state) {
+                                    $set('can_send_order_directly_to_store', false);
+                                }
+                            }),
+
+                        \Filament\Forms\Components\Checkbox::make('can_send_order_directly_to_store')
+                            ->label(__('lang.can_send_order_directly_to_store'))
+                            ->helperText(__('lang.can_send_order_directly_to_store_hint'))
+                            ->default(false)
+                            ->inline(false)
+                            ->visible(fn (Get $get): bool => (bool) $get('can_add_branch_order'))
+                            ->dehydrated(true),
 
                         Select::make('nationality')
                             ->label(__('lang.nationality'))

@@ -22,6 +22,7 @@ class EmployeeObserver
      */
     public function saving(Employee $employee): void
     {
+        $this->normalizeOrderPermissions($employee);
         $this->passportValidationService->validateUniquePassportPerNationality($employee);
 
         if ($employee->is_ceo) {
@@ -70,8 +71,9 @@ class EmployeeObserver
                 'nationality'   => $employee?->nationality,
                 'gender'               => $employee->gender,
                 'password'             => bcrypt('123456'),
-                'owner_id'             => $managerUserId,
-                'can_add_branch_order' => (bool) $employee->can_add_branch_order,
+                'owner_id'                         => $managerUserId,
+                'can_add_branch_order'             => (bool) $employee->can_add_branch_order,
+                'can_send_order_directly_to_store' => $employee->canSendOrderDirectlyToStore(),
             ];
 
             // إذا كان لديه avatar نضيفه
@@ -112,8 +114,8 @@ class EmployeeObserver
      */
     public function updated(Employee $employee)
     {
-        // Access the related user model
-        $user = $employee->user;
+        // Access a fresh instance of the related user model to avoid stale relation attributes
+        $user = $employee->user()->first();
         if ($user) {
             $managerUserId = Employee::find($employee->manager_id)?->user_id;
             $user->owner_id = $managerUserId;
@@ -148,6 +150,7 @@ class EmployeeObserver
 
             $user->active = $employee->active ?? 1;
             $user->can_add_branch_order = (bool) $employee->can_add_branch_order;
+            $user->can_send_order_directly_to_store = $employee->canSendOrderDirectlyToStore();
             // Save changes to the user model
             $user->save();
         }
@@ -208,5 +211,15 @@ class EmployeeObserver
     public function forceDeleted(Employee $employee): void
     {
         //
+    }
+
+    /**
+     * Ensure direct-to-store permission cannot remain enabled when branch order creation is disabled.
+     */
+    private function normalizeOrderPermissions(Employee $employee): void
+    {
+        if (! $employee->can_add_branch_order) {
+            $employee->can_send_order_directly_to_store = false;
+        }
     }
 }

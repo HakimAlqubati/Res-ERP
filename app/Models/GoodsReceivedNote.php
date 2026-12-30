@@ -26,6 +26,7 @@ class GoodsReceivedNote extends Model implements Auditable
         'cancel_reason',
         'supplier_id',
         'status',
+        'cancelled',
         'is_purchase_invoice_created',
         'approve_date',
         'cancelled',
@@ -48,6 +49,7 @@ class GoodsReceivedNote extends Model implements Auditable
         'cancel_reason',
         'supplier_id',
         'status',
+        'cancelled',
         'is_purchase_invoice_created',
         'approve_date',
         'rejected_date',
@@ -70,6 +72,7 @@ class GoodsReceivedNote extends Model implements Auditable
         'grn_date' => 'date',
         'approve_date' => 'datetime',
         'rejected_date' => 'datetime',
+        'cancelled' => 'boolean',
     ];
 
     // ✅ العلاقات
@@ -164,6 +167,33 @@ class GoodsReceivedNote extends Model implements Auditable
     public function scopeStatus($query, string $status)
     {
         return $query->where('status', $status);
+    }
+
+    public function scopeActive($query)
+    {
+        return $query
+            ->where('cancelled', false)
+            ->whereNotIn('status', [self::STATUS_CANCELLED, self::STATUS_REJECTED]);
+    }
+
+    public function scopeRejected($query)
+    {
+        return $query
+            ->where('cancelled', false)
+            ->where('status', self::STATUS_REJECTED);
+    }
+
+    public function scopeCancelled($query)
+    {
+        return $query->where(function ($q) {
+            $q->where('cancelled', true)
+                ->orWhere('status', self::STATUS_CANCELLED);
+        });
+    }
+
+    public function isCancelled(): bool
+    {
+        return (bool) $this->cancelled || $this->status === self::STATUS_CANCELLED;
     }
 
     // ✅ Accessor لعرض الحالة بشكل مقروء

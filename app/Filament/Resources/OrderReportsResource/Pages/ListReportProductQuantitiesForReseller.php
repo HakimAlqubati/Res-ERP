@@ -9,6 +9,7 @@ use App\Models\Branch;
 use App\Models\Order;
 use App\Models\Product;
 use App\Repositories\Products\ProductRepository;
+use App\Services\Reports\ResellerBranches\ResellerDeliveryOrderTotalsCalculator;
 use Filament\Forms\Components\Builder;
 use Filament\Forms\Components\DatePicker;
 use Filament\Resources\Pages\ListRecords;
@@ -47,37 +48,58 @@ class ListReportProductQuantitiesForReseller extends ListRecords
 
     protected function getViewData(): array
     {
-        $repo = app(ProductRepository::class);
-        $branchIds = $this->getTable()->getFilters()['branch_id']->getState()['values'];
-
-
-
-        $start_date = $this->getTable()->getFilters()['date']->getState()['start_date'];
-        $end_date = $this->getTable()->getFilters()['date']->getState()['end_date'];
-        $product_id = $this->getTable()->getFilters()['product_id']->getState()['value'] ?? null;
-
-        if (count($branchIds) <= 0) {
-            $branchIds = Branch::whereIn('type', [
-                Branch::TYPE_RESELLER
-            ])
-                ->active()->pluck('id');
-        }
-        $branch = null;
-
-
-        $data = [];
-        $data = $repo->getReportDataFromTransactionsV2($product_id, $start_date, $end_date, $branchIds);
-
+        $filters   = $this->extractFilterValues();
+        $branchIds = $this->resolveResellerBranchIds($filters['branch_ids']);
+        $data      = $this->fetchReportData($filters, $branchIds);
+        $totals    = $this->buildReportTotals($data);
 
         return [
-            'report_data' => $data,
-            'product_id'  => $product_id,
-            'start_date'  => $start_date,
-            'end_date'    => $end_date,
-            'branch'      => $branch,
+            'report_data'    => $data,
+            'product_id'     => $filters['product_id'],
+            'start_date'     => $filters['start_date'],
+            'end_date'       => $filters['end_date'],
+            'branch'         => null,
+            'total_quantity' => $totals['total_quantity'],
+            'total_price'    => $totals['total_price'],
         ];
+    }
 
-        return [];
+    private function extractFilterValues(): array
+    {
+        $tableFilters = $this->getTable()->getFilters();
+
+        return [
+            'branch_ids' => $tableFilters['branch_id']->getState()['values'] ?? [],
+            'start_date' => $tableFilters['date']->getState()['start_date'] ?? null,
+            'end_date'   => $tableFilters['date']->getState()['end_date'] ?? null,
+            'product_id' => $tableFilters['product_id']->getState()['value'] ?? null,
+        ];
+    }
+
+    private function resolveResellerBranchIds(array $selectedBranchIds): array|\Illuminate\Support\Collection
+    {
+        if (count($selectedBranchIds) > 0) {
+            return $selectedBranchIds;
+        }
+
+        return Branch::whereIn('type', [Branch::TYPE_RESELLER])
+            ->active()
+            ->pluck('id');
+    }
+
+    private function fetchReportData(array $filters, array|\Illuminate\Support\Collection $branchIds): array
+    {
+        return app(ProductRepository::class)->getReportDataFromTransactionsV2(
+            $filters['product_id'],
+            $filters['start_date'],
+            $filters['end_date'],
+            $branchIds
+        );
+    }
+
+    private function buildReportTotals(array $reportData): array
+    {
+        return app(ResellerDeliveryOrderTotalsCalculator::class)->calculate($reportData);
     }
 
     public function exportToPdf()

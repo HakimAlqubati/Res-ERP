@@ -76,51 +76,45 @@
 
 
             <tr class="header_report">
-                <th class="{{ app()->getLocale() == 'en' ? 'no_border_right' : 'no_border_left' }}">
-                    <p>{{ 'Delevery Order Report' }}</p>
+                <th colspan="2" class="{{ app()->getLocale() == 'en' ? 'no_border_right' : 'no_border_left' }}">
+                    <p>{{ 'Delivery Order Report' }}</p>
                     <p> {{ $branch ?? '' }} </p>
                     {{-- <p>({{ isset($product_id) && is_numeric($product_id) ? \App\Models\Product::find($product_id)->name : __('lang.all') }}) --}}
                     </p>
                 </th>
                 <th colspan="3" class="no_border_right_left">
-                    <p>{{ __('lang.start_date') . ': ' . $start_date ?? 'Unspecified' }}</p>
+                    <p>{{ __('lang.start_date') . ': ' . ($start_date ?? 'Unspecified') }}</p>
                     <br>
-                    <p>{{ __('lang.end_date') . ': ' . $end_date ?? 'Unspecified' }}</p>
+                    <p>{{ __('lang.end_date') . ': ' . ($end_date ?? 'Unspecified') }}</p>
                 </th>
-                <th colspan="2" style="text-align: center; vertical-align: middle;"
+                <th colspan="3" style="text-align: center; vertical-align: middle;"
                     class="{{ app()->getLocale() == 'en' ? 'no_border_left' : 'no_border_right' }}">
                     <img class="circle-image" src="{{ url('/') . '/' . 'storage/workbench.png' }}" alt="">
                 </th>
             </tr>
 
             <tr>
-                <th>{{ __('lang.reseller') ?? 'Reseller' }}</th> {{-- العمود الجديد --}}
+                <th>{{ __('lang.reseller') ?? 'Reseller' }}</th>
                 <th>{{ __('lang.code') ?? 'Code' }}</th>
                 <th>{{ __('lang.product') ?? 'Product' }}</th>
                 <th>{{ __('lang.unit') ?? 'Unit' }}</th>
                 <th>{{ __('lang.package_size') ?? 'Package Size' }}</th>
                 <th>{{ __('lang.quantity') ?? 'Quantity' }}</th>
-                {{-- <th>{{ __('lang.price') ?? 'Price' }}</th> --}}
-
+                <th>{{ __('lang.price') ?? 'Price' }}</th>
+                <th>{{ __('lang.subtotal') ?? 'Subtotal' }}</th>
             </tr>
         </thead>
-        <tbody> @php
-            $total_quantity = 0;
-            @endphp
+        <tbody>
             @foreach ($report_data as $data)
-            @php
-            $total_quantity += (float) ($data?->in_quantity ?? 0);
-            @endphp
             <tr>
                 <td>{{ $data->branch }}</td>
                 <td> {{ $data?->code }} </td>
                 <td> {{ $data?->product }} </td>
                 <td> {{ $data?->unit }} </td>
                 <td> {{ $data?->package_size }} </td>
-                <td> {{ $data?->in_quantity }} </td>
-                {{-- <td> {{ $data?->price }} </td> --}}
-
-
+                <td> {{ $data?->quantity }} </td>
+                <td> {{ $data?->price }} </td>
+                <td> {{ $data?->subtotal }} </td>
             </tr>
             @endforeach
             <tr>
@@ -128,7 +122,11 @@
                     {{ __('lang.total') }}
                 </td>
                 <td style="font-weight: bold;">
-                    {{ formatQunantity($total_quantity) }}
+                    {{ $total_quantity }}
+                </td>
+                <td></td>
+                <td style="font-weight: bold;">
+                    {{ $total_price }}
                 </td>
             </tr>
         </tbody>

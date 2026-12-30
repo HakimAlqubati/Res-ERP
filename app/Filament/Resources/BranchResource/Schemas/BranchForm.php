@@ -34,7 +34,7 @@ class BranchForm
             ->components([
 
                 Wizard::make([
-                    Step::make('Basic data')
+                    Step::make(__('lang.basic_data'))
                         ->icon('heroicon-o-user-circle')
                         ->schema([
                             Fieldset::make()->columns(2)->schema([
@@ -68,6 +68,7 @@ class BranchForm
 
                                     //     ->reactive(),
                                     ToggleButtons::make('type')->required()
+                                        ->label(__('lang.branch_type'))
                                         ->default(function () {
                                             $tab = request()->get('activeTab');
                                             return in_array($tab, Branch::TYPES) ? $tab : Branch::TYPE_BRANCH;
@@ -96,6 +97,7 @@ class BranchForm
                                         ->inline()
                                         ->reactive()->columnSpan(3),
                                     Toggle::make('active')
+                                        ->label(__('lang.active'))
                                         ->inline(false)->default(true),
                                     Grid::make()->columnSpanFull()->columns(3)->schema([
                                         // Toggle::make('manager_abel_show_orders')
@@ -114,18 +116,18 @@ class BranchForm
                                             ->searchable(),
 
                                         TextInput::make('transfer_markup_percentage')
-                                            ->label('Transfer Markup (%)')
+                                            ->label(__('lang.transfer_markup_percentage'))
                                             ->numeric()
                                             ->suffix('%')
                                             ->default(0)
                                             ->minValue(0)
                                             ->maxValue(100)
                                             ->live(onBlur: true)
-                                            ->helperText('Markup percentage added to incoming branch orders.')
+                                            ->helperText(__('lang.transfer_markup_helper'))
                                             ->visible(fn(callable $get) => $get('type') === Branch::TYPE_BRANCH || filled($get('store_id'))),
 
                                         Toggle::make('has_custom_category_markup')
-                                            ->label('Customize Markup by Category')
+                                            ->label(__('lang.customize_markup_by_category'))
                                             ->inline(false)
                                             ->default(false)
                                             ->live()
@@ -160,7 +162,7 @@ class BranchForm
 
                                         Repeater::make('categoryMarkups')
                                             ->relationship('categoryMarkups')
-                                            ->label('Category Transfer Markups')
+                                            ->label(__('lang.category_transfer_markups'))
                                             ->columnSpanFull()
                                             ->grid(3)
                                             ->columns(2)
@@ -201,7 +203,7 @@ class BranchForm
                                             })
                                             ->schema([
                                                 Select::make('category_id')
-                                                    ->label('Category')
+                                                    ->label(__('lang.category'))
                                                     ->options(fn () => Category::query()
                                                         ->active()
                                                         ->notForPos()
@@ -213,7 +215,7 @@ class BranchForm
                                                     ->required(),
 
                                                 TextInput::make('transfer_markup_percentage')
-                                                    ->label('Markup (%)')
+                                                    ->label(__('lang.markup_percentage'))
                                                     ->numeric()
                                                     ->suffix('%')
                                                     ->default(0)
@@ -226,7 +228,7 @@ class BranchForm
                                 ]),
                                 Fieldset::make()->columns(2)
                                     ->visible(fn(callable $get) => $get('type') === Branch::TYPE_POPUP)
-                                    ->label('Set Start and End Date for Popup Branch')
+                                    ->label(__('lang.popup_branch_dates_label'))
                                     ->schema([
                                         DateTimePicker::make('start_date')
                                             ->default(now()->addDay())
@@ -261,20 +263,20 @@ class BranchForm
                             ]),
 
                         ]),
-                    Step::make('Location')
+                    Step::make(__('lang.location'))
                         ->icon('heroicon-o-map-pin')
                         ->schema([
                             Fieldset::make()
                                 ->relationship('location')
                                 ->columns(3)->schema([
                                     Select::make('country_id')
-                                        ->label(__('Country'))->searchable()
+                                        ->label(__('lang.country'))->searchable()
                                         // ->relationship('city', 'name')
                                         ->options(Country::get(['id', 'name'])->pluck('name', 'id'))
                                         ->reactive()
                                         ->required(false),
                                     Select::make('city_id')
-                                        ->label(__('City'))->searchable()
+                                        ->label(__('lang.city'))->searchable()
                                         // ->relationship('city', 'name')
                                         ->options(function (callable $get) {
                                             $countryId = $get('country_id');
@@ -284,7 +286,7 @@ class BranchForm
                                         ->required(false),
 
                                     Select::make('district_id')
-                                        ->label(__('District'))
+                                        ->label(__('lang.district'))
                                         ->searchable()
                                         ->options(function (callable $get) {
                                             $cityId = $get('city_id');
@@ -298,7 +300,7 @@ class BranchForm
                                 ]),
 
                         ]),
-                    Step::make('Municipality License')
+                    Step::make(__('lang.municipality_license'))
                         ->icon('heroicon-o-document-text')
                         ->schema([
                             Fieldset::make()->columns(2)->schema([
@@ -321,7 +323,7 @@ class BranchForm
                                     ->openable(),
                             ]),
                         ]),
-                    Step::make('Images')
+                    Step::make(__('lang.images'))
                         ->icon('heroicon-o-user-circle')
                         ->schema([
                             Fieldset::make()->columns(1)->schema([

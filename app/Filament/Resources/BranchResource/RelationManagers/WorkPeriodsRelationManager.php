@@ -15,10 +15,21 @@ use Illuminate\Database\Eloquent\Model;
 class WorkPeriodsRelationManager extends RelationManager
 {
     protected static string $relationship = 'workPeriods';
-    protected static ?string $title       = 'Shifts';
-    protected static ?string $modelLabel = 'Shift';
-    protected static ?string $pluralLabel = 'Shifts';
-    protected static ?string $label = 'Shift';
+
+    public static function getTitle(Model $ownerRecord, string $pageClass): string
+    {
+        return __('lang.shifts');
+    }
+
+    public static function getModelLabel(): ?string
+    {
+        return __('lang.shift');
+    }
+
+    public static function getPluralModelLabel(): ?string
+    {
+        return __('lang.shifts');
+    }
 
 
     public static function getBadge(Model $ownerRecord, string $pageClass): ?string
@@ -51,7 +62,7 @@ class WorkPeriodsRelationManager extends RelationManager
 
     public static function getBadgeTooltip(Model $ownerRecord, string $pageClass): ?string
     {
-        return "Shift Count: " . $ownerRecord->workPeriods()->count();
+        return __('lang.shift_count', ['count' => $ownerRecord->workPeriods()->count()]);
     }
 
     public function table(Table $table): Table

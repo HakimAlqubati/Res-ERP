@@ -64,6 +64,7 @@ class User extends Authenticatable implements FilamentUser, Auditable
         'fcm_token',
         'last_seen_at',
         'can_add_branch_order',
+        'can_send_order_directly_to_store',
     ];
     protected $auditInclude = [
         'name',
@@ -83,6 +84,7 @@ class User extends Authenticatable implements FilamentUser, Auditable
         'is_attendance_user',
         'fcm_token',
         'can_add_branch_order',
+        'can_send_order_directly_to_store',
     ];
 
     /**
@@ -101,8 +103,9 @@ class User extends Authenticatable implements FilamentUser, Auditable
      * @var array<string, string>
      */
     protected $casts = [
-        'email_verified_at'    => 'datetime',
-        'can_add_branch_order' => 'boolean',
+        'email_verified_at'                => 'datetime',
+        'can_add_branch_order'             => 'boolean',
+        'can_send_order_directly_to_store' => 'boolean',
     ];
 
     protected $appends                = [
@@ -638,6 +641,16 @@ class User extends Authenticatable implements FilamentUser, Auditable
         return false;
     }
 
+    /**
+     * التحقق مما إذا كان المستخدم مخولاً بإرسال الطلب مباشرةً إلى المخزن (تجاوز اعتماد مدير الفرع).
+     * يشترط أن يكون مسموحاً له بإضافة طلبات الفرع أيضاً.
+     */
+    public function canSendOrderDirectlyToStore(): bool
+    {
+        return (bool) $this->can_add_branch_order
+            && (bool) $this->can_send_order_directly_to_store;
+    }
+
 
 
     public function getHasEmployeeAttribute()
@@ -769,7 +782,8 @@ class User extends Authenticatable implements FilamentUser, Auditable
                     'nationality'          => $this->nationality,      // من اليوزر
                     'manager_id'           => $managerEmployeeId,      // من اليوزر
                     'employee_type'        => $this->user_type,        // من اليوزر
-                    'can_add_branch_order' => (bool) ($this->can_add_branch_order ?? false),
+                    'can_add_branch_order'             => (bool) ($this->can_add_branch_order ?? false),
+                    'can_send_order_directly_to_store' => $this->canSendOrderDirectlyToStore(),
                 ]);
 
                 Notification::make()

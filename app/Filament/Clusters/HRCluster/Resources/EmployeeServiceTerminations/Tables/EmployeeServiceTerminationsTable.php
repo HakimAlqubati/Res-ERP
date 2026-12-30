@@ -26,7 +26,6 @@ class EmployeeServiceTerminationsTable
         return $table
         ->defaultSort('id','desc')
         ->striped()
-        ->deferLoading()
             ->columns([
                 TextColumn::make('employee.name')
                     ->label(__('lang.employee'))

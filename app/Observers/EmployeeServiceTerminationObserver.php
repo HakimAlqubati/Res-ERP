@@ -2,6 +2,7 @@
 
 namespace App\Observers;
 
+use App\Filament\Clusters\HRCluster\Resources\EmployeeServiceTerminations\EmployeeServiceTerminationResource;
 use App\Models\EmployeeServiceTermination;
 use App\Models\User;
 use App\Rules\HR\Employee\NoFutureTerminationApprovalRule;
@@ -47,6 +48,8 @@ class EmployeeServiceTerminationObserver
      */
     public function created(EmployeeServiceTermination $employeeServiceTermination): void
     {
+        EmployeeServiceTerminationResource::clearNavigationBadgeCache($employeeServiceTermination);
+
         $hrUsers = User::whereHas('roles', function ($query) {
             $query->where('roles.id', 19);
         })->get();
@@ -100,6 +103,8 @@ class EmployeeServiceTerminationObserver
      */
     public function updated(EmployeeServiceTermination $employeeServiceTermination): void
     {
+        EmployeeServiceTerminationResource::clearNavigationBadgeCache($employeeServiceTermination);
+
         // Complex side-effects like deactivating employees are now
         // handled explicitly in the EmployeeLifecycleService.
 
@@ -120,5 +125,20 @@ class EmployeeServiceTerminationObserver
                 }
             }
         }
+    }
+
+    public function deleted(EmployeeServiceTermination $employeeServiceTermination): void
+    {
+        EmployeeServiceTerminationResource::clearNavigationBadgeCache($employeeServiceTermination);
+    }
+
+    public function restored(EmployeeServiceTermination $employeeServiceTermination): void
+    {
+        EmployeeServiceTerminationResource::clearNavigationBadgeCache($employeeServiceTermination);
+    }
+
+    public function forceDeleted(EmployeeServiceTermination $employeeServiceTermination): void
+    {
+        EmployeeServiceTerminationResource::clearNavigationBadgeCache($employeeServiceTermination);
     }
 }

@@ -43,6 +43,7 @@ class UserResource extends JsonResource
             'can_create_advance' => (bool)$this->can_create_advance,
             'can_create_missed_check_requests' => (bool)$this->can_create_missed_check_requests,
             'can_add_branch_order' => (bool)$this->can_add_branch_order,
+            'can_send_order_directly_to_store' => $this->canSendOrderDirectlyToStore(),
         ];
     }
 }
