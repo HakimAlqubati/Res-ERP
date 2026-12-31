@@ -324,7 +324,8 @@ class StockSupplyOrderResource extends Resource
 
     public static function getNavigationBadge(): ?string
     {
-        return static::getModel()::count();
+        return null;
+        // return static::getModel()::count();
     }
 
     public static function canDeleteAny(): bool

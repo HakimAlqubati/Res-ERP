@@ -407,10 +407,11 @@ class StockTransferOrderResource extends Resource
 
     public static function getNavigationBadge(): ?string
     {
-        return StockTransferOrder::query()
-
-            // ->forBranchManager()
-            ->count();
+        return null;
+        // return StockTransferOrder::query()
+        //
+        //     // ->forBranchManager()
+        //     ->count();
     }
 
     public static function canViewAny(): bool
