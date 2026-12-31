@@ -26,11 +26,12 @@ return Application::configure(basePath: dirname(__DIR__))
                 \Spatie\Multitenancy\Http\Middleware\EnsureValidTenantSession::class,
             ])
             ->web(append: [
-                \App\Http\Middleware\TrackUserLastActivity::class,
-                \App\Http\Middleware\LogUserActivity::class,
+                // Disabled temporarily to reduce DB write overhead on every request:
+                // \App\Http\Middleware\TrackUserLastActivity::class,
+                // \App\Http\Middleware\LogUserActivity::class,
                 \App\Http\Middleware\CheckUserActive::class,
             ])->api(append: [
-                \App\Http\Middleware\LogUserActivity::class,
+                // \App\Http\Middleware\LogUserActivity::class,
                 \App\Http\Middleware\CheckUserActive::class,
             ])
         ;
